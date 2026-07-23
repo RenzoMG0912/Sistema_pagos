@@ -1,0 +1,749 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>UltraNet — Sistema de Pagos</title>
+    <link rel="icon" type="image/png" href="assets/ultranet-logo.png">
+    <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@300;400;500;600;700;800&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+
+<!-- LOGIN -->
+<div id="loginScreen">
+  <canvas id="loginCanvas"></canvas>
+  <div class="ambient"> 
+    <div class="amb1"></div> 
+    <div class="amb2"></div> 
+    <div class="amb3"></div> 
+  </div> 
+  <div class="login-box">
+    <div class="login-logo">
+      <img src="assets/ultranet-logo.png" alt="UltraNet Logo" class="logo-img">
+      <div class="ll-name">UltraNet</div>
+    </div>
+    
+    <h1 class="login-title">Accede a tu<br><span>panel de control</span></h1>
+    <p class="login-subtitle">Conecta con tu equipo y clientes en tiempo real</p>
+    
+    <div class="login-err" id="loginErr">Usuario o contraseña incorrectos</div>
+    
+    <form id="loginForm" onsubmit="event.preventDefault(); login();">
+        <div class="lf-group">
+            <label class="lf-lbl">Correo electrónico / Usuario</label>
+            <div class="lf-input-w">
+                <i data-lucide="mail" class="lf-icon-in"></i>
+                <input type="text" class="lf-in" id="lu" placeholder="usuario@mail.com" required>
+            </div>
+        </div>
+
+        <div class="lf-group" style="margin-bottom: 2rem;">
+            <label class="lf-lbl">Contraseña</label>
+            <div class="lf-input-w">
+                <i data-lucide="lock" class="lf-icon-in"></i>
+                <input type="password" class="lf-in" id="lp" placeholder="••••••••" required>
+                <button type="button" class="btn-toggle-pw" id="btnTogglePw">
+                    <i data-lucide="eye-off" size="18"></i>
+                </button>
+            </div>
+        </div>
+
+        <button type="submit" class="btn-ls" id="btnDL">
+            <i data-lucide="log-in" size="18"></i> Iniciar sesión
+        </button>
+    </form>
+  </div>
+</div>
+
+<!-- LOADER -->
+<div id="loader">
+  <div class="ld-icon">🌐</div>
+  <div class="ld-bar-w"><div class="ld-bar"></div></div>
+  <div class="ld-txt">Cargando sistema…</div>
+</div>
+
+<div class="pt" id="pt"><div class="pt-ring"></div></div>
+<div class="tw" id="tw"></div>
+
+<!-- APP -->
+<div id="app" class="hidden">
+  <aside class="sb">
+    <div class="sb-logo">
+      <img src="assets/ultranet-logo.png" alt="Logo" class="sb-logo-img">
+      <div><div class="sb-ln">Ultra Net</div><div class="sb-ls">Sistema de Pagos</div></div>
+    </div>
+    <div class="nb-grp">
+      <div class="nb-lbl">Principal</div>
+      <div class="ni active" data-page="dashboard" onclick="showPage('dashboard')"><span class="ic"><i data-lucide="layout-dashboard" size="18"></i></span><span>Dashboard</span></div>
+      <div class="ni" data-page="clientes" onclick="showPage('clientes')"><span class="ic"><i data-lucide="users" size="18"></i></span><span>Clientes</span></div>
+    </div>
+    <div class="nb-grp">
+      <div class="nb-lbl">Operaciones</div>
+      <div class="ni" data-page="pagos" onclick="showPage('pagos')"><span class="ic"><i data-lucide="credit-card" size="18"></i></span><span>Registrar Pago</span></div>
+      <div class="ni" data-page="reportes" onclick="showPage('reportes')"><span class="ic"><i data-lucide="bar-chart-3" size="18"></i></span><span>Reportes</span></div>
+            <div class="ni" data-page="notificaciones" onclick="showPage('notificaciones')"><span class="ic"><i data-lucide="bell-ring" size="18"></i></span><span>Notificaciones</span></div>
+    </div>
+    <div class="nb-grp">
+      <div class="nb-lbl">Comunicaciones</div>
+    <div class="ni" data-page="whatsapp" onclick="showPage('whatsapp')"><span class="ic"><svg class="wa-svg-icon" viewBox="0 0 448 512" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M380.9 97.1C339-7.8 215.4-32.7 117.3 24.9C18.5 83-24.6 203.3 14.6 307.8L0 384l78.7-14.2c97.6 52 220.3 15.7 275.5-80.6c53.7-93.8 26.4-213.2-73.3-291.1zM224 345.6c-29.6 0-58.5-7.9-83.8-22.9l-6-3.6l-46.7 8.4l8.7-45.2l-3.9-6.2c-16.5-26.2-25.2-56.4-25.2-87.3c0-89.7 73-162.7 162.8-162.7c43.5 0 84.3 16.9 115.1 47.7s47.7 71.6 47.7 115.1c0 89.8-73.1 162.7-162.7 162.7zm89.4-121.9c-4.9-2.5-28.8-14.2-33.3-15.8c-4.5-1.7-7.8-2.5-11.1 2.5c-3.3 4.9-12.8 15.8-15.7 19.1c-2.9 3.3-5.8 3.7-10.7 1.2c-29.1-14.5-48.2-25.9-67.4-58.8c-5.1-8.8 5.1-8.2 14.5-27.3c1.6-3.3 .8-6.2-.4-8.7c-1.2-2.5-11.1-26.8-15.2-36.6c-4-9.7-8.1-8.4-11.1-8.6c-2.9-.1-6.2-.1-9.5-.1s-8.7 1.2-13.3 6.2s-17.4 17-17.4 41.4s17.8 48 20.3 51.3c2.5 3.3 34.9 53.3 84.6 74.7c31.4 13.6 43.7 14.8 59.4 12.4c9.6-1.4 28.8-11.8 32.8-23.2s4-21.2 2.8-23.2c-1.1-2-4.4-3.3-9.3-5.8z"/></svg></span><span>WhatsApp</span><span class="wa-light wa-light-off" id="waLight" title="Estado WhatsApp"></span></div>
+    </div>
+    <div class="nb-grp">
+      <div class="nb-lbl">Config</div>
+      <div class="ni" data-page="planes" onclick="showPage('planes')"><span class="ic"><i data-lucide="settings" size="18"></i></span><span>Planes</span></div>
+            <div class="ni" data-page="mensajes" onclick="showPage('mensajes')"><span class="ic"><i data-lucide="message-square-text" size="18"></i></span><span>Mensaje</span></div>
+    </div>
+    <div class="sb-foot">
+      <div class="sf-av">A</div>
+      <div><div class="sf-n">Admin</div><div class="sf-r">Administrador</div></div>
+      <div class="sf-out" id="btnLogout" title="Salir"><i data-lucide="power" size="16"></i></div>
+    </div>
+  </aside>
+    <div class="sb-overlay" id="sbOverlay"></div>
+
+  <div class="main">
+    <div class="topbar">
+            <button class="mobile-menu-btn" id="mobileMenuBtn" type="button" aria-label="Abrir menu" aria-expanded="false">
+                <i data-lucide="menu" size="18"></i>
+            </button>
+            <div class="tb-title" id="pageTitle">Dashboard</div>
+      <div class="tb-right">
+                <div class="tb-global-search">
+                    <i data-lucide="search" size="16"></i>
+                    <input type="text" id="globalSearchInput" placeholder="Buscar cliente o recibo..." autocomplete="off" />
+                </div>
+        <div class="ib" id="themeToggle" title="Cambiar tema"><i data-lucide="moon" size="18"></i></div>
+        <button class="btn btn-g" id="btnNC"><i data-lucide="user-plus" size="16"></i> Nuevo Cliente</button>
+      </div>
+    </div>
+
+    <div class="content">
+      <!-- DASHBOARD -->
+      <div class="page active" id="page-dashboard">
+                <div class="stats-row">
+                    <div class="sc g dash-link" data-client-filter="todos" title="Ver todos los clientes"><div class="sc-glow"></div><div class="sc-top"><div class="sc-ic"><i data-lucide="users" size="18"></i></div><span class="pill p-g">Total</span></div><div class="sc-val" id="sT">0</div><div class="sc-lbl">Clientes Registrados</div><div class="sc-d u"><i data-lucide="trending-up" size="12"></i> En el sistema</div></div>
+                    <div class="sc b dash-link" data-client-filter="pagado" title="Ver clientes al día"><div class="sc-glow"></div><div class="sc-top"><div class="sc-ic"><i data-lucide="check-circle" size="18"></i></div><span class="pill p-b">Al día</span></div><div class="sc-val" id="sP">0</div><div class="sc-lbl">Pagados este mes</div><div class="sc-d u"><i data-lucide="activity" size="12"></i> Con servicio activo</div></div>
+                    <div class="sc a dash-link" data-client-filter="pendiente" title="Ver clientes pendientes"><div class="sc-glow"></div><div class="sc-top"><div class="sc-ic"><i data-lucide="alert-triangle" size="18"></i></div><span class="pill p-a">Urgente</span></div><div class="sc-val" id="sPe">0</div><div class="sc-lbl">Por vencer (4 días)</div><div class="sc-d w"><i data-lucide="clock" size="12"></i> Requieren aviso</div></div>
+                    <div class="sc r dash-link" data-client-filter="vencido" title="Ver clientes vencidos"><div class="sc-glow"></div><div class="sc-top"><div class="sc-ic"><i data-lucide="alert-circle" size="18"></i></div><span class="pill p-r">Crítico</span></div><div class="sc-val" id="sV">0</div><div class="sc-lbl">Servicios Vencidos</div><div class="sc-d d"><i data-lucide="slash" size="12"></i> Acción inmediata</div></div>
+        </div>
+
+        <div class="dashboard-main-grid" style="display: grid; grid-template-columns: 1.5fr 1fr 1.2fr; gap: 1.2rem; margin-bottom: 1.2rem;">
+            <!-- PRÓXIMOS VENCIMIENTOS -->
+            <div class="card">
+                <div class="ch">
+                    <div><div class="ct">Próximos Vencimientos</div><div class="cs">Clientes que requieren atención</div></div>
+                    <button class="btn btn-wa" id="btnSendAll"><svg class="wa-svg-icon" viewBox="0 0 448 512" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M380.9 97.1C339-7.8 215.4-32.7 117.3 24.9C18.5 83-24.6 203.3 14.6 307.8L0 384l78.7-14.2c97.6 52 220.3 15.7 275.5-80.6c53.7-93.8 26.4-213.2-73.3-291.1zM224 345.6c-29.6 0-58.5-7.9-83.8-22.9l-6-3.6l-46.7 8.4l8.7-45.2l-3.9-6.2c-16.5-26.2-25.2-56.4-25.2-87.3c0-89.7 73-162.7 162.8-162.7c43.5 0 84.3 16.9 115.1 47.7s47.7 71.6 47.7 115.1c0 89.8-73.1 162.7-162.7 162.7zm89.4-121.9c-4.9-2.5-28.8-14.2-33.3-15.8c-4.5-1.7-7.8-2.5-11.1 2.5c-3.3 4.9-12.8 15.8-15.7 19.1c-2.9 3.3-5.8 3.7-10.7 1.2c-29.1-14.5-48.2-25.9-67.4-58.8c-5.1-8.8 5.1-8.2 14.5-27.3c1.6-3.3 .8-6.2-.4-8.7c-1.2-2.5-11.1-26.8-15.2-36.6c-4-9.7-8.1-8.4-11.1-8.6c-2.9-.1-6.2-.1-9.5-.1s-8.7 1.2-13.3 6.2s-17.4 17-17.4 41.4s17.8 48 20.3 51.3c2.5 3.3 34.9 53.3 84.6 74.7c31.4 13.6 43.7 14.8 59.4 12.4c9.6-1.4 28.8-11.8 32.8-23.2s4-21.2 2.8-23.2c-1.1-2-4.4-3.3-9.3-5.8z"/></svg> Enviar todos</button>
+                </div>
+                <div class="tw-wrap">
+                    <table style="font-size: 0.75rem;">
+                        <thead>
+                            <tr><th>CLIENTE</th><th>PLAN</th><th>DÍAS</th><th></th></tr>
+                        </thead>
+                        <tbody id="tbUpcoming">
+                            <tr><td colspan="4" class="empty">Cargando...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- TASA AL DÍA -->
+            <div class="card" style="text-align: center; display: flex; flex-direction: column; justify-content: center; align-items: center;">
+                <div class="ct">Tasa al Día</div>
+                <div class="circ-wrap" style="margin: 1.5rem 0;">
+                    <svg width="120" height="120">
+                        <circle cx="60" cy="60" r="52" stroke="var(--bg3)" stroke-width="8" fill="none" />
+                        <circle id="circEl" cx="60" cy="60" r="52" stroke="var(--green)" stroke-width="8" fill="none" stroke-dasharray="326.7" stroke-dashoffset="326.7" stroke-linecap="round" style="transition: stroke-dashoffset 1s ease;" />
+                    </svg>
+                    <div class="circ-val" id="circPct" style="font-size: 1.5rem;">0%</div>
+                </div>
+                <div class="cs">del total de clientes</div>
+            </div>
+
+            <!-- CALENDARIO -->
+            <div class="card">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
+                    <button onclick="changeDashboardMonth(-1)" style="background: var(--bg2); border: 1px solid var(--border); padding: 0.5rem 1rem; border-radius: 0.5rem; cursor: pointer; color: var(--text);">← Anterior</button>
+                    <div class="ct" id="calMonth">Abril 2026</div>
+                    <button onclick="changeDashboardMonth(1)" style="background: var(--bg2); border: 1px solid var(--border); padding: 0.5rem 1rem; border-radius: 0.5rem; cursor: pointer; color: var(--text);">Siguiente →</button>
+                </div>
+                <div class="cal-grid" id="calGridDash" style="margin-top: 1rem;">
+                    <!-- Generado por JS -->
+                </div>
+                <div class="cal-leg" style="margin-top: 1rem;">
+                    <span><i style="background:var(--green); width:6px; height:6px; border-radius:50%; display:inline-block;"></i> Hoy</span>
+                    <span><i style="background:var(--red); width:6px; height:6px; border-radius:50%; display:inline-block;"></i> Vence</span>
+                </div>
+            </div>
+        </div>
+
+        <div class="dashboard-bottom-grid" style="display: grid; grid-template-columns: 1fr 1fr; gap: 1.2rem;">
+            <!-- DISTRIBUCIÓN POR PLAN -->
+            <div class="card dash-nav-card" data-nav-page="planes" title="Ir a Configuración y Planes">
+                <div class="ct">Distribución por Plan</div>
+                <div id="planDist" style="margin-top: 1.5rem;">
+                    <!-- Generado por JS -->
+                </div>
+            </div>
+
+            <!-- ÚLTIMOS PAGOS -->
+            <div class="card dash-nav-card" data-nav-page="reportes" title="Ir a Reportes">
+                <div class="ct">Últimos Pagos</div>
+                <div class="cs">Recientes registrados</div>
+                <div class="tw-wrap" style="margin-top: 1rem;">
+                    <table style="font-size: 0.75rem;">
+                        <thead>
+                            <tr><th>CLIENTE</th><th>MONTO</th><th>MÉTODO</th><th></th></tr>
+                        </thead>
+                        <tbody id="tbRecentPayments">
+                            <tr><td colspan="4" class="empty">Cargando...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+      </div>
+      
+      <!-- CLIENTES PAGE -->
+      <div class="page" id="page-clientes">
+          <div class="clientes-head" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem;">
+              <div class="tabs" id="clientTabs">
+                  <button class="tab-btn active" data-filter="todos">Todos</button>
+                  <button class="tab-btn" data-filter="activo">Activos</button>
+                  <button class="tab-btn" data-filter="suspendido">Suspendidos</button>
+              </div>
+              <div class="clientes-head-actions" style="display: flex; gap: .7rem; align-items: center;">
+                  <select id="filterPlan" class="fi" style="padding: .5rem 1rem; font-size: .85rem; width: 200px; margin-bottom: 0;">
+                      <option value="all">Todos los planes</option>
+                  </select>
+              </div>
+          </div>
+
+          <div class="card" style="padding: 0; overflow: hidden; border-radius: 20px;">
+              <div class="tw-wrap">
+                  <table class="table-advanced">
+                      <thead>
+                          <tr>
+                              <th style="width: 50px; text-align: center;">#</th>
+                              <th>CLIENTE</th>
+                              <th>DNI / CELULAR</th>
+                              <th>PLAN ACTUAL</th>
+                              <th style="text-align: center;">MENSUALIDAD</th>
+                              <th style="text-align: center;">PRÓX. VENCIMIENTO</th>
+                              <th style="text-align: center;">ESTADO</th>
+                              <th style="text-align: center; width: 140px;">ACCIONES</th>
+                          </tr>
+                      </thead>
+                      <tbody id="tbClFull">
+                          <tr><td colspan="8" class="empty">Cargando clientes...</td></tr>
+                      </tbody>
+                  </table>
+              </div>
+          </div>
+      </div>
+
+      <!-- PAGOS PAGE -->
+      <div class="page" id="page-pagos">
+          <div class="pagos-grid" style="display: grid; grid-template-columns: 1fr 1.5fr; gap: 1.2rem;">
+              <div class="card">
+                  <div class="ct">Registrar Nuevo Pago</div>
+                  <div class="cs">Ingresa los datos del comprobante</div>
+                  <form id="fPay" style="margin-top: 1.5rem;">
+                      <div class="fgp" style="margin-bottom: 1rem;">
+                          <label class="fl">Seleccionar Cliente</label>
+                          <div class="pay-client-picker">
+                              <input type="text" id="selPayClientSearch" class="fi" placeholder="Escribe nombre, DNI o celular..." autocomplete="off" />
+                              <input type="hidden" name="client_id" id="selPayClient" required />
+                              <div id="selPayClientResults" class="pay-client-results" style="display:none;"></div>
+                          </div>
+                      </div>
+                      <div class="fg">
+                          <div class="fgp"><label class="fl">Monto (S/)</label><input type="number" name="amount" id="payAmount" class="fi" step="0.01" required></div>
+                      </div>
+                      <div class="fg">
+                          <div class="fgp"><label class="fl">Fecha de Pago</label><input type="date" name="payment_date" id="payDate" class="fi" required></div>
+                          <div class="fgp"><label class="fl">Hora</label><input type="time" name="payment_time" id="payTime" class="fi" required></div>
+                      </div>
+                      <div class="fg" style="margin-top: 1rem;">
+                          <div class="fgp"><label class="fl">Método de Pago</label>
+                              <select name="method" class="fi">
+                                  <option value="Efectivo">Efectivo</option>
+                                  <option value="Yape">Yape</option>
+                                  <option value="Plin">Plin</option>
+                                  <option value="Transferencia">Transferencia BCP</option>
+                              </select>
+                          </div>
+                          <div class="fgp"><label class="fl">Observaciones</label><textarea name="notes" class="fi" style="resize: vertical; min-height: 60px; font-family: 'Manrope', sans-serif; font-size: 0.95rem;"></textarea></div>
+                      </div>
+                      <button type="submit" class="btn btn-g" style="width: 100%; margin-top: 1.5rem;"><i data-lucide="check-circle" size="18"></i> Registrar Pago</button>
+                  </form>
+              </div>
+              <div class="card">
+                  <div class="ct">Historial Reciente</div>
+                  <div style="margin-top: 1rem; margin-bottom: 1rem;">
+                      <input type="text" id="payHistorySearch" class="fi" placeholder="Buscar por cliente o boleta..." autocomplete="off" />
+                  </div>
+                  <div class="tw-wrap" style="margin-top: 1rem;">
+                      <table>
+                          <thead>
+                              <tr><th>FECHA</th><th>CLIENTE</th><th>MONTO</th><th>MÉTODO</th><th>BOLETA</th><th></th></tr>
+                          </thead>
+                          <tbody id="tbPayFull">
+                              <tr><td colspan="6" class="empty">Cargando historial...</td></tr>
+                          </tbody>
+                      </table>
+                  </div>
+              </div>
+          </div>
+      </div>
+
+      <!-- REPORTES PAGE -->
+      <div class="page" id="page-reportes">
+          <div class="report-toolbar card" style="margin-bottom: 1.2rem;">
+              <div class="report-filters">
+                  <div class="fgp" style="margin:0; min-width: 220px;">
+                      <label class="fl">DESDE</label>
+                      <input type="date" class="fi" id="reportMonthFrom" />
+                  </div>
+                  <div class="fgp" style="margin:0; min-width: 220px;">
+                      <label class="fl">HASTA</label>
+                      <input type="date" class="fi" id="reportMonthTo" />
+                  </div>
+                  <div class="fgp" style="margin:0; min-width: 260px;">
+                      <label class="fl">CLIENTE</label>
+                      <select class="fi" id="reportClient">
+                          <option value="all">Todos los clientes</option>
+                      </select>
+                  </div>
+              </div>
+              <div class="report-shortcuts">
+                  <button type="button" class="btn btn-gh report-range-btn" data-report-range="this-month">Este mes</button>
+                   <button type="button" class="btn btn-gh report-range-btn" data-report-range="today">Hoy</button>
+                   <button type="button" class="btn btn-gh report-range-btn" data-report-range="last-30-days">Últimos 30 días</button>
+                   <button type="button" class="btn btn-gh report-range-btn" data-report-range="current-year">Año actual</button>
+              </div>
+              <div style="display: flex; gap: .7rem; align-items: flex-end;">
+                  <button class="btn btn-gh" onclick="exportCSV()"><i data-lucide="download" size="16"></i> CSV</button>
+              </div>
+          </div>
+
+          <div class="report-main-grid" style="display: grid; grid-template-columns: 1fr 1fr; gap: 1.2rem; margin-bottom: 1.2rem;">
+              <div class="card">
+                  <div class="ch">
+                      <div><div class="ct" id="reportTitle">Reporte mensual</div><div class="cs" id="reportSubtitle">Pagos por mes y por cliente</div></div>
+                  </div>
+                  <div id="reportBars" class="report-bars">
+                      <div class="empty">Cargando gráfico...</div>
+                  </div>
+              </div>
+
+              <div class="card">
+                  <div class="ct">Resumen del mes</div>
+                  <div class="cs">Clientes que pagaron y total recaudado</div>
+                  <div class="report-kpis">
+                      <div class="report-kpi">
+                          <span class="report-kpi-lbl">Pagos</span>
+                          <strong id="reportCount">0</strong>
+                      </div>
+                      <div class="report-kpi">
+                          <span class="report-kpi-lbl">Clientes</span>
+                          <strong id="reportClientCount">0</strong>
+                      </div>
+                      <div class="report-kpi">
+                          <span class="report-kpi-lbl">Total</span>
+                          <strong id="reportTotal">S/ 0.00</strong>
+                      </div>
+                  </div>
+                  <div id="reportPaidPeople" class="report-paid-people">
+                      <div class="empty" style="padding: 1rem;">Sin pagos para este mes</div>
+                  </div>
+              </div>
+          </div>
+
+          <div class="report-secondary-grid" style="display: grid; grid-template-columns: 1fr 1fr; gap: 1.2rem; margin-bottom: 1.2rem;">
+              <div class="card">
+                  <div class="ct">Pagos del mes seleccionado</div>
+                  <div class="cs">Haz clic en Vista previa para abrir la boleta en una ventana emergente</div>
+                  <div class="tw-wrap" style="margin-top: 1rem;">
+                      <table>
+                          <thead>
+                              <tr>
+                                  <th>#</th>
+                                  <th>FECHA</th>
+                                  <th>CLIENTE</th>
+                                  <th>PLAN</th>
+                                  <th>MONTO</th>
+                                  <th>MÉTODO</th>
+                                  <th>BOLETA</th>
+                              </tr>
+                          </thead>
+                          <tbody id="tbReport">
+                              <tr><td colspan="7" class="empty">Cargando...</td></tr>
+                          </tbody>
+                      </table>
+                  </div>
+              </div>
+
+              <div class="card">
+                  <div class="ct" id="reportClientTitle">Historial del cliente</div>
+                  <div class="cs" id="reportClientInfo">Selecciona un cliente para ver sus pagos por meses</div>
+                  <div id="reportClientHistory" class="report-client-history">
+                      <div class="empty" style="padding: 1rem;">Sin cliente seleccionado</div>
+                  </div>
+              </div>
+          </div>
+
+          <div style="margin-top: 1.2rem;">
+              <div style="margin-bottom: 1.2rem;">
+                  <div class="ct">PAGOS TOTALES POR MES</div>
+                  <div class="cs">Selecciona un día para ver el detalle de los pagos registrados</div>
+              </div>
+
+              <div class="report-calendar-grid" style="display: grid; grid-template-columns: 1fr 1fr; gap: 1.2rem;">
+                  <!-- Calendario -->
+                  <div class="card report-calendar-card" style="max-width: none; margin: 0;">
+                      <div class="report-cal-head">
+                          <button class="report-cal-nav" type="button" onclick="changeReportCalendarMonth(-1)">‹</button>
+                          <div class="ct" id="reportCalMonth" style="font-size: 1rem; flex: 1; text-align: center;">Calendario</div>
+                          <button class="report-cal-nav" type="button" onclick="changeReportCalendarMonth(1)">›</button>
+                      </div>
+                      <div class="cs">Haz clic en un día</div>
+                      <div class="cal-grid" id="calGridReport" style="margin-top: 1rem; cursor: pointer; justify-content: space-around;"></div>
+                      <div class="cal-leg" style="margin-top: 1rem;">
+                          <span><i style="background:var(--blue); width:6px; height:6px; border-radius:50%; display:inline-block;"></i> Con pagos</span>
+                      </div>
+                  </div>
+
+                  <!-- Detalle de pagos del día -->
+                  <div class="card">
+                      <div class="ct" id="reportDayTitle">Selecciona un día</div>
+                      <div class="cs" id="reportDaySubtitle">Haz clic en un día en el calendario</div>
+                      <div id="reportDayDetails" style="margin-top: 1rem;">
+                          <div class="empty" style="padding: 1rem;">Sin día seleccionado</div>
+                      </div>
+                      <div style="margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--border);">
+                          <div style="display: flex; justify-content: space-between; align-items: center;">
+                              <span class="cs">Total del día:</span>
+                              <strong id="reportDayTotal" style="font-size: 1.2rem; color: var(--green);">S/ 0.00</strong>
+                          </div>
+                      </div>
+                  </div>
+              </div>
+          </div>
+      </div>
+
+      <!-- NOTIFICACIONES PAGE -->
+      <div class="page" id="page-notificaciones">
+          <div class="card">
+              <div class="notif-page-head">
+                  <div>
+                      <div class="ct">Centro de Notificaciones</div>
+                      <div class="cs" id="notifCountPage">0 registros</div>
+                  </div>
+                  <button type="button" class="btn btn-gh" id="btnNotifPageRefresh"><i data-lucide="refresh-cw" size="16"></i> Actualizar</button>
+              </div>
+              <div class="notif-list notif-list-page" id="notifListPage" style="margin-top: 1rem;">
+                  <div class="empty" style="padding:1rem;">Cargando notificaciones...</div>
+              </div>
+          </div>
+      </div>
+
+      <!-- WHATSAPP PAGE -->
+      <div class="page" id="page-whatsapp">
+          <div class="card">
+              <div class="ct">Estado de WhatsApp</div>
+              <div class="cs">Configuración del servicio de mensajería</div>
+              <div style="margin-top: 1.2rem; display:flex; gap: 1rem; flex-wrap: wrap; align-items:center;">
+                  <div id="waStatus" class="pill p-r" style="padding: 1rem 2rem; font-size: 1rem;">Inactivo</div>
+                  <button class="btn btn-g" id="btnWaInit" type="button"><i data-lucide="qr-code" size="16"></i> Reconectar / Generar QR</button>
+              </div>
+              <div id="waQrHint" style="margin-top: 1rem; color: var(--text2);">Pulsa Generar QR para mostrar el código en esta pantalla.</div>
+              <div id="waQrBox" style="margin-top: 1.2rem; display:none; justify-content:center; padding: 1rem; background: rgba(255,255,255,.04); border: 1px solid var(--border); border-radius: 18px;">
+                  <img id="waQrImg" alt="QR de WhatsApp" style="max-width: 320px; width: 100%; background: white; border-radius: 12px; padding: 12px;">
+              </div>
+          </div>
+      </div>
+
+      <!-- PLANES PAGE -->
+      <div class="page" id="page-planes">
+          <div class="planes-head" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 2rem;">
+              <div>
+                  <h2 style="font-family: 'Space Grotesk', sans-serif;">Gestión de Planes</h2>
+                  <p class="cs">Configura los servicios y precios para tus clientes</p>
+              </div>
+              <button class="btn btn-g" onclick="openNewPlanModal()"><i data-lucide="plus" size="18"></i> Nuevo Plan</button>
+          </div>
+          <div class="plan-cards" id="planGrid">
+              <!-- Cargado dinámicamente -->
+          </div>
+      </div>
+
+      <!-- MENSAJES PAGE -->
+      <div class="page" id="page-mensajes">
+          <div class="card">
+              <div class="ch">
+                  <div>
+                      <div class="ct">Plantillas de Mensajes</div>
+                      <div class="cs">Configura el texto de recordatorio y el mensaje que acompaña el PDF por WhatsApp.</div>
+                  </div>
+                  <div class="messages-actions" style="display:flex; gap:.6rem;">
+                      <button class="btn btn-gh" type="button" id="btnEditMessages"><i data-lucide="pencil" size="16"></i> Editar</button>
+                      <button class="btn btn-g" type="button" id="btnSaveMessages"><i data-lucide="save" size="16"></i> Guardar</button>
+                  </div>
+              </div>
+
+              <div class="fgp" style="margin-top: 1.2rem;">
+                  <label class="fl">Mensaje de recordatorio</label>
+                  <textarea id="txtReminderMessage" class="fi" rows="6" disabled></textarea>
+                  <div class="cs" style="margin-top:.45rem;">Variables: {client_name}, {plan_name}, {address}, {monthly_amount}, {cycle_start}, {cycle_end}, {due_date}, {cutoff_date}, {days_left}</div>
+              </div>
+
+              <div class="fgp" style="margin-top: 1rem; margin-bottom: 0;">
+                  <label class="fl">Mensaje que acompaña el PDF</label>
+                  <textarea id="txtPdfMessage" class="fi" rows="6" disabled></textarea>
+                  <div class="cs" style="margin-top:.45rem;">Variables: {client_name}, {receipt_number}, {payment_date}, {amount}, {method}</div>
+              </div>
+          </div>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+<!-- MODAL CONFIRMACION -->
+<div class="mo" id="moConfirm">
+    <div class="modal" style="max-width: 400px;">
+        <div class="mb" style="text-align: center; padding: 2.5rem 2rem;">
+            <div id="confirmIcon" style="width: 64px; height: 64px; border-radius: 50%; background: var(--gdim); color: var(--green); display: flex; align-items: center; justify-content: center; margin: 0 auto 1.5rem auto;">
+                <i data-lucide="alert-triangle" size="32"></i>
+            </div>
+            <h2 id="confirmTitle" style="font-family: 'Space Grotesk', sans-serif; font-size: 1.4rem; margin-bottom: 0.8rem;">¿Estás seguro?</h2>
+            <p id="confirmMsg" style="color: var(--text2); font-size: 0.95rem; line-height: 1.5;">Esta acción no se puede deshacer.</p>
+        </div>
+        <div class="modal-foot" style="background: transparent; padding-top: 0;">
+            <button type="button" class="btn btn-gh" style="flex: 1;" id="btnConfirmCancel">Cancelar</button>
+            <button type="button" class="btn btn-g" style="flex: 1;" id="btnConfirmOk">Confirmar</button>
+        </div>
+    </div>
+</div>
+
+<!-- TOAST CONTAINER -->
+<div id="toastContainer" style="position: fixed; top: 2rem; right: 2rem; z-index: 11000; display: flex; flex-direction: column; gap: 0.8rem; pointer-events: none;"></div>
+<div class="mo" id="moPlan">
+    <div class="modal">
+        <div class="mh">
+            <h2 id="planModalTitle">Nuevo Plan</h2>
+            <button class="mc" onclick="closeMo('moPlan')">&times;</button>
+        </div>
+        <form id="fPlan">
+            <div class="mb">
+                <input type="hidden" name="id" id="planId">
+                <div class="fg" style="grid-template-columns: 1fr 1fr;">
+                    <div class="fgp" style="margin-bottom: 1.2rem;">
+                        <label class="fl">Nombre del Plan</label>
+                        <input type="text" name="name" id="planName" class="fi" placeholder="Ej: Básico 10MB" required>
+                    </div>
+                    <div class="fgp" style="margin-bottom: 1.2rem;">
+                        <label class="fl">Precio (S/)</label>
+                        <input type="number" name="price" id="planPrice" class="fi" step="0.01" placeholder="30.00" required>
+                    </div>
+                </div>
+                
+                <div class="fgp" style="margin-bottom: 1.2rem;">
+                    <label class="fl">Color Identificador</label>
+                    <div class="plan-preview-w">
+                        <div id="planColorDot" class="plan-color-dot" style="background: #00d68f;"></div>
+                        <div id="planColorBar" class="plan-color-bar" style="background: #00d68f; color: white;">Muestra de color</div>
+                    </div>
+                    <div class="color-presets" id="colorPresets">
+                        <div class="color-swatch active" style="background: #00d68f;" data-color="#00d68f"></div>
+                        <div class="color-swatch" style="background: #f87171;" data-color="#f87171"></div>
+                        <div class="color-swatch" style="background: #60a5fa;" data-color="#60a5fa"></div>
+                        <div class="color-swatch" style="background: #fbbf24;" data-color="#fbbf24"></div>
+                        <div class="color-swatch" style="background: #f472b6;" data-color="#f472b6"></div>
+                        <div class="color-swatch" style="background: #818cf8;" data-color="#818cf8"></div>
+                        <div class="color-swatch custom-picker-btn" id="btnCustomColor" title="Elegir otro color">
+                            <i data-lucide="plus" size="14"></i>
+                        </div>
+                        <input type="color" name="color" id="planColor" style="width:0;height:0;visibility:hidden;position:absolute;">
+                    </div>
+                </div>
+
+                <div class="fgp" style="margin-bottom: 0;">
+                    <label class="fl">Características / Beneficios</label>
+                    <textarea name="features" id="planFeatures" class="fi" rows="4" placeholder="Ej: 10 Mbps, Soporte 24/7, Fibra óptica"></textarea>
+                </div>
+            </div>
+            <div class="modal-foot">
+                <button type="button" class="btn btn-gh" style="flex: 1;" onclick="closeMo('moPlan')">Cancelar</button>
+                <button type="submit" class="btn btn-g" style="flex: 2;">Guardar Plan</button>
+            </div>
+        </form>
+    </div>
+</div>
+<div class="mo" id="moCl">
+    <div class="modal modal-client">
+        <div class="mh client-modal-head">
+            <h2 id="clientModalTitle" style="font-size: 1.2rem; letter-spacing: -0.01em;">Nuevo Cliente</h2>
+            <button class="mc" onclick="closeMo('moCl')">&times;</button>
+        </div>
+        <form id="fCl">
+            <input type="hidden" name="id" id="clientId">
+            <div class="mb client-modal-body">
+                <div class="client-modal-tabs">
+                    <button type="button" class="client-tab-btn active" data-client-tab="basicos">Datos básicos</button>
+                    <button type="button" class="client-tab-btn" data-client-tab="tecnicos">Datos técnicos</button>
+                </div>
+
+                <div class="client-form-panel active" data-client-panel="basicos">
+                    <div class="client-form-grid">
+                        <div class="fgp">
+                            <label class="fl" style="font-size: 0.65rem; color: var(--text3);">NOMBRE *</label>
+                            <input type="text" name="name" class="fi" placeholder="Nombre completo" required>
+                        </div>
+                        <div class="fgp">
+                            <label class="fl" style="font-size: 0.65rem; color: var(--text3);">DNI / RUC *</label>
+                            <input type="text" name="dni" class="fi" placeholder="DNI / RUC" required>
+                        </div>
+
+                        <div class="fgp fg-full">
+                            <label class="fl" style="font-size: 0.65rem; color: var(--text3);">DIRECCIÓN *</label>
+                            <input type="text" name="address" class="fi" placeholder="Dirección completa" required>
+                        </div>
+
+                        <div class="fgp">
+                            <label class="fl" style="font-size: 0.65rem; color: var(--text3);">CELULAR *</label>
+                            <input type="text" name="phone" class="fi" placeholder="9XXXXXXXX" required>
+                        </div>
+                        <div class="fgp">
+                            <label class="fl" style="font-size: 0.65rem; color: var(--text3);">PLAN *</label>
+                            <select name="plan_id" id="selPlan" class="fi" required>
+                                <option value="">— Seleccione —</option>
+                            </select>
+                        </div>
+
+                        <div class="fgp">
+                            <label class="fl" style="font-size: 0.65rem; color: var(--text3);">MONTO S/ *</label>
+                            <input type="number" name="monthly_amount" class="fi" step="0.01" placeholder="0.00" required readonly>
+                        </div>
+                        <div class="fgp">
+                            <label class="fl" style="font-size: 0.65rem; color: var(--text3);">DÍA DE PAGO *</label>
+                            <select name="payment_day" id="selPaymentDay" class="fi" required>
+                                <option value="">Seleccione día</option>
+                                <option value="1">1</option>
+                                <option value="2">2</option>
+                                <option value="3">3</option>
+                                <option value="4">4</option>
+                                <option value="5">5</option>
+                                <option value="6">6</option>
+                                <option value="7">7</option>
+                                <option value="8">8</option>
+                                <option value="9">9</option>
+                                <option value="10">10</option>
+                                <option value="11">11</option>
+                                <option value="12">12</option>
+                                <option value="13">13</option>
+                                <option value="14">14</option>
+                                <option value="15">15</option>
+                                <option value="16">16</option>
+                                <option value="17">17</option>
+                                <option value="18">18</option>
+                                <option value="19">19</option>
+                                <option value="20">20</option>
+                                <option value="21">21</option>
+                                <option value="22">22</option>
+                                <option value="23">23</option>
+                                <option value="24">24</option>
+                                <option value="25">25</option>
+                                <option value="26">26</option>
+                                <option value="27">27</option>
+                                <option value="28">28</option>
+                            </select>
+                        </div>
+
+                        <div class="fgp fg-full">
+                            <label class="fl" style="font-size: 0.65rem; color: var(--text3);">ESTADO DEL SERVICIO *</label>
+                            <select name="status" id="selClientStatus" class="fi" required>
+                                <option value="activo">Activo</option>
+                                <option value="suspendido">Suspendido</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="client-form-panel" data-client-panel="tecnicos">
+                    <div class="form-section-title alt">DATOS TÉCNICOS</div>
+                    <div class="client-form-grid">
+                        <div class="fgp">
+                            <label class="fl" style="font-size: 0.65rem; color: var(--text3);">FECHA DE INSTALACIÓN</label>
+                            <input type="date" name="installation_date" class="fi">
+                        </div>
+                        <div class="fgp">
+                            <label class="fl" style="font-size: 0.65rem; color: var(--text3);">TIPO INSTALACIÓN</label>
+                            <select name="installation_type" class="fi">
+                                <option value="">Seleccione</option>
+                                <option value="FTTH">FTTH (Fibra)</option>
+                                <option value="HFC">HFC (Coaxial)</option>
+                                <option value="Inalámbrico">Inalámbrico</option>
+                            </select>
+                        </div>
+                        <div class="fgp">
+                            <label class="fl" style="font-size: 0.65rem; color: var(--text3);">WIFI</label>
+                            <input type="text" name="wifi_name" class="fi" placeholder="Nombre WiFi">
+                        </div>
+
+                        <div class="fgp">
+                            <label class="fl" style="font-size: 0.65rem; color: var(--text3);">USUARIO RED</label>
+                            <input type="text" name="network_user" class="fi" placeholder="usuario@red">
+                        </div>
+                        <div class="fgp">
+                            <label class="fl" style="font-size: 0.65rem; color: var(--text3);">CONTRASEÑA RED</label>
+                            <div class="pass-field">
+                                <input type="password" name="network_pass" id="networkPassInput" class="fi" placeholder="••••••">
+                                <button type="button" class="pass-toggle" id="btnToggleNetworkPass" aria-label="Mostrar contraseña de red" title="Mostrar/Ocultar contraseña">
+                                    <i data-lucide="eye" size="16"></i>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                </div>
+            </div>
+            <div class="modal-foot-alt">
+                <button type="button" class="btn-cancel-ghost" onclick="closeMo('moCl')">Cancelar</button>
+                <button type="submit" class="btn btn-save-disk">
+                    <i data-lucide="save" size="18"></i> Guardar
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<div class="mo" id="moBol">
+    <div class="modal" style="max-width: 920px;">
+        <div class="mh">
+            <h2>Vista previa de boleta</h2>
+            <button class="mc" onclick="closeMo('moBol')">×</button>
+        </div>
+        <div class="mb" id="boletaContent">
+            <div class="empty">Seleccione un pago para previsualizar la boleta</div>
+        </div>
+        <div class="modal-foot">
+            <button type="button" class="btn btn-gh" onclick="closeMo('moBol')">Cerrar</button>
+            <button type="button" class="btn btn-g" id="btnReportBoletaPrint"><i data-lucide="printer" size="16"></i> Descargar PDF</button>
+            <button type="button" class="btn btn-wa" id="btnReportBoletaWa"><i data-lucide="message-circle" size="16"></i> Enviar WhatsApp</button>
+        </div>
+    </div>
+</div>
+
+<!-- PDFs Libraries -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+
+<script src="js/api.js"></script>
+<script src="js/login-bg.js"></script>
+<script src="js/auth.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>
