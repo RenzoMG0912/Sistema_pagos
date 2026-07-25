@@ -2198,7 +2198,13 @@ function initApp() {
                 };
                 delete paymentData.payment_time; // No es necesario enviar la hora por separado
                 
-                await Api.post('/payments', paymentData);
+                const response = await Api.post('/payments', paymentData);
+                
+                // Abrir vista previa de la boleta del pago recién creado
+                if (response && response.id) {
+                    await openReportBoleta(response.id);
+                }
+                
                 fPay.reset();
                 if (typeof renderPaymentsPage === 'function') renderPaymentsPage();
                 if (typeof renderStats === 'function') renderStats();
