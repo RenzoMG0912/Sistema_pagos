@@ -93,6 +93,7 @@
       <div class="nb-lbl">Config</div>
       <div class="ni" data-page="planes" onclick="showPage('planes')"><span class="ic"><i data-lucide="settings" size="18"></i></span><span>Planes</span></div>
             <div class="ni" data-page="mensajes" onclick="showPage('mensajes')"><span class="ic"><i data-lucide="message-square-text" size="18"></i></span><span>Mensaje</span></div>
+            <div class="ni" data-page="perfil" onclick="showPage('perfil')"><span class="ic"><i data-lucide="user-cog" size="18"></i></span><span>Perfil</span></div>
     </div>
     <div class="sb-foot">
       <div class="sf-av">A</div>
@@ -506,6 +507,76 @@
                   <label class="fl">Mensaje que acompaña el PDF</label>
                   <textarea id="txtPdfMessage" class="fi" rows="6" disabled></textarea>
                   <div class="cs" style="margin-top:.45rem;">Variables: {client_name}, {receipt_number}, {payment_date}, {amount}, {method}</div>
+              </div>
+           </div>
+       </div>
+
+      <!-- PERFIL PAGE -->
+      <div class="page" id="page-perfil">
+          <div class="card" style="max-width: 800px; margin: 0 auto;">
+              <div class="ct">Mi Perfil</div>
+              <div class="cs">Gestiona tu información de acceso</div>
+              
+              <div style="margin-top: 1.5rem; display: flex; align-items: center; gap: 1rem; padding: 1rem; background: var(--bg2); border-radius: 12px;">
+                  <div class="sf-av" style="width: 60px; height: 60px; font-size: 1.5rem;" id="profileAvatar">A</div>
+                  <div>
+                      <div class="ct" id="profileUsername">Admin</div>
+                      <div class="cs" id="profileRole">Administrador</div>
+                      <div class="cs" style="font-size: 0.75rem; margin-top: 0.5rem;" id="profileSince">Desde: --</div>
+                  </div>
+              </div>
+
+              <div class="perfil-grid">
+                  <!-- Cambiar Usuario -->
+                  <div class="card">
+                      <div class="ct">Cambiar Usuario</div>
+                      <form id="fPerfilUser" style="margin-top: 1rem;">
+                          <div class="fgp">
+                              <label class="fl">Usuario Actual</label>
+                              <input type="text" class="fi" id="currentUsername" readonly style="background: var(--bg2);">
+                          </div>
+                          <div class="fgp">
+                              <label class="fl">Nuevo Usuario</label>
+                              <input type="text" class="fi" id="newUsername" placeholder="Nuevo nombre de usuario" autocomplete="username" required>
+                          </div>
+                          <button type="submit" class="btn btn-g" style="margin-top: 1rem; width: 100%;"><i data-lucide="save" size="16"></i> Actualizar Usuario</button>
+                      </form>
+                  </div>
+
+                  <!-- Cambiar Contraseña -->
+                  <div class="card">
+                      <div class="ct">Cambiar Contraseña</div>
+                      <form id="fPerfilPass" style="margin-top: 1rem;">
+                          <div class="fgp">
+                              <label class="fl">Contraseña Actual</label>
+                              <div class="pass-field">
+                                  <input type="password" class="fi" id="currentPassword" placeholder="••••••" autocomplete="current-password" required>
+                                  <button type="button" class="pass-toggle" id="toggleCurrentPass" aria-label="Mostrar contraseña">
+                                      <i data-lucide="eye" size="16"></i>
+                                  </button>
+                              </div>
+                          </div>
+                          <div class="fgp">
+                              <label class="fl">Nueva Contraseña</label>
+                              <div class="pass-field">
+                                  <input type="password" class="fi" id="newPassword" placeholder="••••••" autocomplete="new-password" required minlength="6">
+                                  <button type="button" class="pass-toggle" id="toggleNewPass" aria-label="Mostrar contraseña">
+                                      <i data-lucide="eye" size="16"></i>
+                                  </button>
+                              </div>
+                          </div>
+                          <div class="fgp">
+                              <label class="fl">Confirmar Nueva Contraseña</label>
+                              <div class="pass-field">
+                                  <input type="password" class="fi" id="confirmPassword" placeholder="••••••" autocomplete="new-password" required minlength="6">
+                                  <button type="button" class="pass-toggle" id="toggleConfirmPass" aria-label="Mostrar contraseña">
+                                      <i data-lucide="eye" size="16"></i>
+                                  </button>
+                              </div>
+                          </div>
+                          <button type="submit" class="btn btn-g" style="margin-top: 1rem; width: 100%;"><i data-lucide="lock" size="16"></i> Actualizar Contraseña</button>
+                      </form>
+                  </div>
               </div>
           </div>
       </div>

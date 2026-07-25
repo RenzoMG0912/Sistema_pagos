@@ -20,6 +20,7 @@ window.renderWhatsAppStatus = renderWhatsAppStatus;
 window.renderNotifications = renderNotifications;
 window.renderMessageTemplates = renderMessageTemplates;
 window.renderReports = renderReports;
+window.renderProfile = renderProfile;
 window.initAll = initAll;
 window.initApp = initApp;
 window.setClientModalTab = setClientModalTab;
@@ -2987,7 +2988,6 @@ function renderPagination(containerId, options) {
     const btnStyle = "padding: 0.5rem 0.85rem; border: 1px solid var(--border); background: var(--card); color: var(--text); border-radius: 10px; cursor: pointer; font-size: 0.85rem; font-weight: 500; transition: all 0.15s ease; min-width: 40px;";
     const btnDisabledStyle = `${btnStyle} opacity: 0.4; cursor: not-allowed;`;
     const btnActiveStyle = `${btnStyle} border-color: var(--blue); background: var(--blue); color: white;`;
-    const btnHoverStyle = "background: var(--bg2); border-color: var(--blue); color: var(--blue);";
 
     // First page
     if (currentPage > 1) {
@@ -3009,11 +3009,11 @@ function renderPagination(containerId, options) {
         html += `<span style="color: var(--text2); font-size: 0.8rem; padding: 0 0.5rem;">...</span>`;
     }
 
-    for (let i = startPage; i <= endPage; i++) {
+for (let i = startPage; i <= endPage; i++) {
         if (i === currentPage) {
             html += `<button class="pagination-btn active" data-page="${i}" style="${btnActiveStyle}">${i}</button>`;
         } else {
-            html += `<button class="pagination-btn" data-page="${i}" style="${btnStyle}" onmouseover="this.style.cssText='${btnHoverStyle}'" onmouseout="this.style.cssText='${btnStyle}'">${i}</button>`;
+            html += `<button class="pagination-btn" data-page="${i}" style="${btnStyle}">${i}</button>`;
         }
     }
 
@@ -3096,6 +3096,108 @@ function renderPagination(containerId, options) {
             };
         }
     }
+}
+
+// Perfil de usuario
+async function renderProfile() {
+    try {
+        const res = await UserService.getProfile();
+        if (!res.success) throw new Error(res.message);
+        
+        const user = res.user;
+        
+        // Header info
+        document.getElementById('profileAvatar').textContent = user.username.charAt(0).toUpperCase();
+        document.getElementById('profileUsername').textContent = user.username;
+        document.getElementById('profileRole').textContent = user.role || 'Administrador';
+        document.getElementById('profileSince').textContent = `Desde: ${formatearFechaSoloDia(user.created_at)}`;
+        document.getElementById('currentUsername').value = user.username;
+
+        // Setup password toggles
+        setupProfilePasswordToggles();
+
+        // Form: Cambiar Usuario
+        const fUser = document.getElementById('fPerfilUser');
+        if (fUser) {
+            fUser.onsubmit = async (e) => {
+                e.preventDefault();
+                const newUser = document.getElementById('newUsername').value.trim();
+                if (!newUser) return notificar('Error', 'Ingresa un usuario', 'error');
+                if (newUser.length < 3) return notificar('Error', 'Mínimo 3 caracteres', 'error');
+                if (newUser === user.username) return notificar('Info', 'Es el mismo usuario', 'info');
+                
+                try {
+                    const res = await UserService.updateUsername(newUser);
+                    if (res.success) {
+                        notificar('Éxito', 'Usuario actualizado', 'success');
+                        document.getElementById('currentUsername').value = newUser;
+                        document.getElementById('newUsername').value = '';
+                        updateSidebarUser(newUser);
+                    } else {
+                        notificar('Error', res.message, 'error');
+                    }
+                } catch (err) { notificar('Error', err.message, 'error'); }
+            };
+        }
+
+        // Form: Cambiar Contraseña
+        const fPass = document.getElementById('fPerfilPass');
+        if (fPass) {
+            fPass.onsubmit = async (e) => {
+                e.preventDefault();
+                const curr = document.getElementById('currentPassword').value;
+                const newP = document.getElementById('newPassword').value;
+                const conf = document.getElementById('confirmPassword').value;
+                
+                if (!curr || !newP || !conf) return notificar('Error', 'Completa todos los campos', 'error');
+                if (newP.length < 6) return notificar('Error', 'Mínimo 6 caracteres', 'error');
+                if (newP !== conf) return notificar('Error', 'No coinciden', 'error');
+                
+                try {
+                    const res = await UserService.changePassword(curr, newP);
+                    if (res.success) {
+                        notificar('Éxito', 'Contraseña actualizada', 'success');
+                        fPass.reset();
+                    } else {
+                        notificar('Error', res.message, 'error');
+                    }
+                } catch (err) { notificar('Error', err.message, 'error'); }
+            };
+        }
+
+    } catch (err) {
+        notificar('Error', 'No se pudo cargar perfil', 'error');
+    }
+}
+
+function setupProfilePasswordToggles() {
+    const toggles = [
+        { btn: 'toggleCurrentPass', input: 'currentPassword' },
+        { btn: 'toggleNewPass', input: 'newPassword' },
+        { btn: 'toggleConfirmPass', input: 'confirmPassword' }
+    ];
+    toggles.forEach(({ btn, input }) => {
+        const b = document.getElementById(btn);
+        const i = document.getElementById(input);
+        if (b && i) {
+            b.onclick = () => {
+                const show = i.type === 'password';
+                i.type = show ? 'text' : 'password';
+                b.innerHTML = show ? '<i data-lucide="eye-off" size="16"></i>' : '<i data-lucide="eye" size="16"></i>';
+                lucide.createIcons({ nodes: [b] });
+            };
+        }
+    });
+}
+
+function updateSidebarUser(username) {
+    const nameEl = document.querySelector('.sf-n');
+    if (nameEl) nameEl.textContent = username;
+    const av = document.querySelector('.sf-av');
+    if (av) av.textContent = username.charAt(0).toUpperCase();
+    const u = JSON.parse(sessionStorage.getItem('user') || '{}');
+    u.username = username;
+    sessionStorage.setItem('user', JSON.stringify(u));
 }
 
 function getPaginationState(key) {

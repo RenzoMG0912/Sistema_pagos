@@ -123,11 +123,74 @@ app.post('/api/login', async (req, res) => {
             user: {
                 id: user.id,
                 username: user.username,
-                role: user.role || 'admin'
+                role: user.role || 'admin',
+                created_at: user.created_at
             }
         });
     } catch (error) {
         return res.status(500).json({ error: error.message });
+    }
+});
+
+// Obtener perfil del usuario autenticado
+app.get('/api/user/profile', authenticateToken, async (req, res) => {
+    try {
+        const [rows] = await db.query('SELECT id, username, role, created_at FROM users WHERE id = ?', [req.user.id]);
+        if (!rows.length) {
+            return res.status(404).json({ success: false, message: 'Usuario no encontrado' });
+        }
+        res.json({ success: true, user: rows[0] });
+    } catch (error) {
+        res.status(500).json({ success: false, message: error.message });
+    }
+});
+
+// Actualizar username
+app.put('/api/user/username', authenticateToken, async (req, res) => {
+    const newUsername = String(req.body.username || '').trim();
+    if (!newUsername || newUsername.length < 3) {
+        return res.status(400).json({ success: false, message: 'El usuario debe tener al menos 3 caracteres' });
+    }
+    try {
+        // Verificar si ya existe
+        const [existing] = await db.query('SELECT id FROM users WHERE LOWER(TRIM(username)) = LOWER(?) AND id != ?', [newUsername, req.user.id]);
+        if (existing.length) {
+            return res.status(409).json({ success: false, message: 'El usuario ya existe' });
+        }
+        await db.query('UPDATE users SET username = ? WHERE id = ?', [newUsername, req.user.id]);
+        res.json({ success: true, message: 'Usuario actualizado correctamente', username: newUsername });
+    } catch (error) {
+        res.status(500).json({ success: false, message: error.message });
+    }
+});
+
+// Cambiar contraseña
+app.put('/api/user/password', authenticateToken, async (req, res) => {
+    const { currentPassword, newPassword } = req.body;
+    if (!currentPassword || !newPassword || newPassword.length < 6) {
+        return res.status(400).json({ success: false, message: 'Contraseña actual y nueva (mínimo 6 caracteres) requeridas' });
+    }
+    try {
+        const [rows] = await db.query('SELECT password FROM users WHERE id = ?', [req.user.id]);
+        if (!rows.length) {
+            return res.status(404).json({ success: false, message: 'Usuario no encontrado' });
+        }
+        const user = rows[0];
+        const isHashed = /^\$2[aby]\$\d{2}\$/.test(user.password || '');
+        let isValid = false;
+        if (isHashed) {
+            isValid = await bcrypt.compare(currentPassword, user.password);
+        } else {
+            isValid = user.password === currentPassword;
+        }
+        if (!isValid) {
+            return res.status(401).json({ success: false, message: 'Contraseña actual incorrecta' });
+        }
+        const hashedPassword = await bcrypt.hash(newPassword, 10);
+        await db.query('UPDATE users SET password = ? WHERE id = ?', [hashedPassword, req.user.id]);
+        res.json({ success: true, message: 'Contraseña actualizada correctamente' });
+    } catch (error) {
+        res.status(500).json({ success: false, message: error.message });
     }
 });
 

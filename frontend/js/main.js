@@ -119,6 +119,9 @@ window.showPage = function(pageId) {
                 case 'notificaciones':
                     if (typeof window.renderNotifications === 'function') window.renderNotifications();
                     break;
+                case 'perfil':
+                    if (typeof window.renderProfile === 'function') window.renderProfile();
+                    break;
             }
         } catch (err) {
             console.error('Error renderizando página:', pageId, err);

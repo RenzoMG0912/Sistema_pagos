@@ -74,12 +74,24 @@ async function login() {
             document.getElementById('app').classList.remove('hidden');
             // Cargar datos
             if (typeof initAll === 'function') initAll();
+            // Actualizar footer del sidebar con datos del usuario
+            updateSidebarUser(payload.user);
         } else {
             showError(payload.message || payload.error || 'Usuario o contraseña incorrectos');
         }
     } catch (error) {
         showError(error.message || 'Error al conectar con el servidor');
     }
+}
+
+function updateSidebarUser(user) {
+    if (!user) return;
+    const nameEl = document.querySelector('.sf-n');
+    const roleEl = document.querySelector('.sf-r');
+    const avEl = document.querySelector('.sf-av');
+    if (nameEl) nameEl.textContent = user.username;
+    if (roleEl) roleEl.textContent = user.role || 'Administrador';
+    if (avEl) avEl.textContent = user.username.charAt(0).toUpperCase();
 }
 
 function showError(msg) {
@@ -96,4 +108,7 @@ if (sessionStorage.getItem('isAuth') === 'true') {
     if (typeof initAll === 'function') {
         initAll();
     }
+    // Actualizar footer del sidebar con datos de la sesión
+    const user = JSON.parse(sessionStorage.getItem('user') || '{}');
+    if (user.username) updateSidebarUser(user);
 }
