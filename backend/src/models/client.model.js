@@ -111,7 +111,62 @@ class ClientModel {
         }
     }
 
-    static async getAll() {
+    static async getTotalCount(filters = {}) {
+        const { search = '', statusFilter = 'todos', planFilter = 'all' } = filters;
+        
+        let whereClause = '';
+        const params = [];
+        const conditions = [];
+
+        if (search) {
+            conditions.push(`(
+                LOWER(c.name) LIKE ? OR 
+                LOWER(c.dni) LIKE ? OR 
+                LOWER(c.phone) LIKE ? OR 
+                LOWER(c.address) LIKE ? OR
+                LOWER(c.status) LIKE ?
+            )`);
+            const searchTerm = `%${search.toLowerCase()}%`;
+            params.push(searchTerm, searchTerm, searchTerm, searchTerm, searchTerm);
+        }
+
+        if (statusFilter !== 'todos') {
+            if (statusFilter === 'activo') {
+                conditions.push(`(c.status != 'suspendido' AND c.status != 'pagado' AND c.status != 'vencido')`);
+            } else if (statusFilter === 'suspendido') {
+                conditions.push(`c.status = 'suspendido'`);
+            }
+        }
+
+        if (planFilter !== 'all') {
+            conditions.push(`c.plan_id = ?`);
+            params.push(planFilter);
+        }
+
+        if (conditions.length > 0) {
+            whereClause = 'WHERE ' + conditions.join(' AND ');
+        }
+
+        const [rows] = await db.query(
+            `SELECT COUNT(*) as total FROM clients c ${whereClause}`,
+            params
+        );
+        return rows[0].total;
+    }
+
+    static async getAll(options = {}) {
+        const { 
+            page = 1, 
+            limit = 20, 
+            search = '', 
+            statusFilter = 'todos', 
+            planFilter = 'all',
+            sortBy = 'name',
+            sortOrder = 'ASC'
+        } = options;
+
+        const offset = (page - 1) * limit;
+
         try {
             await this.syncClientStates();
             const now = getLimaDateString();
@@ -124,6 +179,44 @@ class ClientModel {
             console.error('Error actualizando estados:', e);
         }
 
+        let whereClause = '';
+        const params = [];
+        const conditions = [];
+
+        if (search) {
+            conditions.push(`(
+                LOWER(c.name) LIKE ? OR 
+                LOWER(c.dni) LIKE ? OR 
+                LOWER(c.phone) LIKE ? OR 
+                LOWER(c.address) LIKE ? OR
+                LOWER(c.status) LIKE ?
+            )`);
+            const searchTerm = `%${search.toLowerCase()}%`;
+            params.push(searchTerm, searchTerm, searchTerm, searchTerm, searchTerm);
+        }
+
+        if (statusFilter !== 'todos') {
+            if (statusFilter === 'activo') {
+                conditions.push(`(c.status != 'suspendido' AND c.status != 'pagado' AND c.status != 'vencido')`);
+            } else if (statusFilter === 'suspendido') {
+                conditions.push(`c.status = 'suspendido'`);
+            }
+        }
+
+        if (planFilter !== 'all') {
+            conditions.push(`c.plan_id = ?`);
+            params.push(planFilter);
+        }
+
+        if (conditions.length > 0) {
+            whereClause = 'WHERE ' + conditions.join(' AND ');
+        }
+
+        const validSortColumns = ['name', 'dni', 'phone', 'address', 'status', 'due_date', 'payment_day', 'monthly_amount', 'plan_name', 'created_at'];
+        const validSortOrders = ['ASC', 'DESC'];
+        const safeSortBy = validSortColumns.includes(sortBy) ? sortBy : 'name';
+        const safeSortOrder = validSortOrders.includes(sortOrder.toUpperCase()) ? sortOrder.toUpperCase() : 'ASC';
+
         const [rows] = await db.query(`
             SELECT c.*, p.name as plan_name, p.color as plan_color,
             DATE_FORMAT(c.due_date, '%Y-%m-%d') as due_date,
@@ -132,8 +225,21 @@ class ClientModel {
             DATE_FORMAT((SELECT MAX(payment_date) FROM payments WHERE client_id = c.id), '%Y-%m-%d %H:%i:%s') as last_payment_date
             FROM clients c 
             LEFT JOIN plans p ON c.plan_id = p.id
-        `);
-        return rows;
+            ${whereClause}
+            ORDER BY c.${safeSortBy} ${safeSortOrder}
+            LIMIT ? OFFSET ?
+        `, [...params, limit, offset]);
+
+        const total = await this.getTotalCount({ search, statusFilter, planFilter });
+        const totalPages = Math.ceil(total / limit);
+
+        return {
+            data: rows,
+            total,
+            page,
+            limit,
+            totalPages
+        };
     }
 
     static async getById(id) {

@@ -26,6 +26,62 @@ async function ensurePaymentDateIsDateTime() {
 router.get('/', async (req, res) => {
     try {
         await ensurePaymentDateIsDateTime();
+        
+        const {
+            page = 1,
+            limit = 20,
+            search = '',
+            clientId = '',
+            dateFrom = '',
+            dateTo = ''
+        } = req.query;
+
+        const pageNum = parseInt(page);
+        const limitNum = Math.min(parseInt(limit), 100);
+        const offset = (pageNum - 1) * limitNum;
+
+        let whereClause = '';
+        const params = [];
+        const conditions = [];
+
+        if (search) {
+            conditions.push(`(
+                LOWER(c.name) LIKE ? OR 
+                LOWER(p.receipt_number) LIKE ? OR
+                LOWER(p.method) LIKE ?
+            )`);
+            const searchTerm = `%${search.toLowerCase()}%`;
+            params.push(searchTerm, searchTerm, searchTerm);
+        }
+
+        if (clientId) {
+            conditions.push(`p.client_id = ?`);
+            params.push(clientId);
+        }
+
+        if (dateFrom) {
+            conditions.push(`DATE(p.payment_date) >= ?`);
+            params.push(dateFrom);
+        }
+
+        if (dateTo) {
+            conditions.push(`DATE(p.payment_date) <= ?`);
+            params.push(dateTo);
+        }
+
+        if (conditions.length > 0) {
+            whereClause = 'WHERE ' + conditions.join(' AND ');
+        }
+
+        // Get total count
+        const [countRows] = await db.query(
+            `SELECT COUNT(*) as total FROM payments p JOIN clients c ON p.client_id = c.id ${whereClause}`,
+            params
+        );
+        const total = countRows[0].total;
+        const totalPages = Math.ceil(total / limitNum);
+
+        // Get paginated data
         const [rows] = await db.query(`
             SELECT
                 p.id,
@@ -39,9 +95,18 @@ router.get('/', async (req, res) => {
                 c.name as client_name
             FROM payments p 
             JOIN clients c ON p.client_id = c.id
+            ${whereClause}
             ORDER BY p.payment_date DESC
-        `);
-        res.json(rows);
+            LIMIT ? OFFSET ?
+        `, [...params, limitNum, offset]);
+
+        res.json({
+            data: rows,
+            total,
+            page: pageNum,
+            limit: limitNum,
+            totalPages
+        });
     } catch (error) {
         res.status(500).json({ error: error.message });
     }

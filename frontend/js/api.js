@@ -97,11 +97,21 @@ const Api = {
 
 // Servicios específicos
 const ClientService = {
-    getAll: () => Api.get('/clients'),
+    getAll: (params = {}) => {
+        const query = new URLSearchParams(params).toString();
+        return Api.get(`/clients${query ? '?' + query : ''}`);
+    },
     getById: (id) => Api.get(`/clients/${id}`),
     create: (data) => Api.post('/clients', data),
     update: (id, data) => Api.put(`/clients/${id}`, data),
     delete: (id) => Api.delete(`/clients/${id}`)
+};
+
+const PaymentService = {
+    getAll: (params = {}) => {
+        const query = new URLSearchParams(params).toString();
+        return Api.get(`/payments${query ? '?' + query : ''}`);
+    }
 };
 
 const PlanService = {

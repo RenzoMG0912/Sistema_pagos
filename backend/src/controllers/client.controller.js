@@ -2,8 +2,27 @@ const Client = require('../models/client.model');
 
 exports.getAll = async (req, res) => {
     try {
-        const clients = await Client.getAll();
-        res.json(clients);
+        const {
+            page = 1,
+            limit = 20,
+            search = '',
+            statusFilter = 'todos',
+            planFilter = 'all',
+            sortBy = 'name',
+            sortOrder = 'ASC'
+        } = req.query;
+
+        const result = await Client.getAll({
+            page: parseInt(page),
+            limit: Math.min(parseInt(limit), 100),
+            search,
+            statusFilter,
+            planFilter,
+            sortBy,
+            sortOrder
+        });
+        
+        res.json(result);
     } catch (error) {
         res.status(500).json({ error: error.message });
     }

@@ -977,7 +977,7 @@ async function refreshWhatsAppQr() {
     }
 }
 
-async function renderReports() {
+async function renderReports(page = 1) {
     const tb = document.getElementById('tbReport');
     const monthFromInput = document.getElementById('reportMonthFrom');
     const monthToInput = document.getElementById('reportMonthTo');
@@ -994,6 +994,11 @@ async function renderReports() {
     const reportClientHistory = document.getElementById('reportClientHistory');
 
     if (!tb || !monthFromInput || !monthToInput || !clientSelect) return;
+
+    // Guardar estado de paginación
+    const stateKey = 'reports';
+    if (!currentPaginationState[stateKey]) currentPaginationState[stateKey] = { page: 1, limit: 20 };
+    currentPaginationState[stateKey].page = page;
 
     try {
         currentReportFilter = 'mensual';
@@ -1014,12 +1019,18 @@ async function renderReports() {
             monthToInput.value = temp;
         }
 
-        const [clients, payments] = await Promise.all([
+        const [clients, paymentsResult] = await Promise.all([
             ClientService.getAll(),
-            Api.get('/payments')
+            PaymentService.getAll({
+                page: 1,
+                limit: 5000, // Get all for summary calculations
+                dateFrom: monthFromInput.value,
+                dateTo: monthToInput.value,
+                clientId: clientSelect.value !== 'all' ? clientSelect.value : ''
+            })
         ]);
 
-        boletasPayments = Array.isArray(payments) ? [...payments] : [];
+        boletasPayments = Array.isArray(paymentsResult.data) ? [...paymentsResult.data] : [];
 
         const clientById = new Map(clients.map((c) => [String(c.id), c]));
         const selectedClientId = clientSelect.value || 'all';
@@ -1033,11 +1044,9 @@ async function renderReports() {
 
         const searchTerm = normalizeSearchText(globalClientSearch);
 
-        const inRange = boletasPayments.filter((p) => {
-            const paymentYmd = normalizeToYmdFront(p.payment_date);
-            if (!paymentYmd) return false;
-            return paymentYmd >= selectedFrom && paymentYmd <= selectedTo;
-        });
+        // For summary stats (totals, bars, etc), we need all payments in range
+        // Use the payments we already fetched (with high limit)
+        const inRange = boletasPayments;
 
         let filtered = inRange;
         if (selectedClientId !== 'all') {
@@ -1072,19 +1081,11 @@ async function renderReports() {
             clientSelect.value = selectedClientId;
         }
 
-        const sorted = filtered
-            .slice()
-            .sort((a, b) => {
-                const da = parseDateValue(a.payment_date);
-                const db = parseDateValue(b.payment_date);
-                if (!da || !db) return Number(b.id) - Number(a.id);
-                return db - da;
-            });
-
+        // Calculate summary stats from all filtered payments
         const totalsByClient = new Map();
         let totalMonth = 0;
 
-        sorted.forEach((p) => {
+        filtered.forEach((p) => {
             const clientName = p.client_name || clientById.get(String(p.client_id))?.name || 'Cliente';
             const amount = Number(p.amount || 0);
             totalMonth += amount;
@@ -1092,12 +1093,28 @@ async function renderReports() {
             totalsByClient.set(clientName, prev + amount);
         });
 
-        const uniqueClientCount = new Set(sorted.map((p) => String(p.client_id))).size;
+        const uniqueClientCount = new Set(filtered.map((p) => String(p.client_id))).size;
 
         if (reportTitle) reportTitle.textContent = `Reporte de pagos - ${rangeLabel}`;
         if (reportSubtitle) reportSubtitle.textContent = selectedClientId === 'all'
             ? 'Pagos del rango seleccionado, clientes que pagaron y boletas del periodo'
             : 'Pagos filtrados por cliente en el rango seleccionado';
+
+        // Now fetch paginated data for the table
+        const limit = currentPaginationState[stateKey].limit || 20;
+        const paginatedResult = await PaymentService.getAll({
+            page,
+            limit,
+            search: searchTerm,
+            clientId: selectedClientId !== 'all' ? selectedClientId : '',
+            dateFrom: selectedFrom,
+            dateTo: selectedTo
+        });
+
+        const sorted = paginatedResult.data;
+
+        const totalItems = paginatedResult.total;
+        const totalPages = paginatedResult.totalPages;
 
         if (!sorted.length) {
             tb.innerHTML = '<tr><td colspan="7" class="empty">No hay pagos registrados para este filtro</td></tr>';
@@ -1112,9 +1129,11 @@ async function renderReports() {
                 const client = clientById.get(String(p.client_id)) || {};
                 const planName = client.plan_name || 'Plan';
                 const receiptNumber = p.receipt_number || `B-${String(p.id).padStart(4, '0')}`;
+                // Global index considering pagination
+                const globalIndex = (page - 1) * limit + i + 1;
                 return `
                     <tr>
-                        <td style="color: var(--text3); font-size: 0.75rem;">${i + 1}</td>
+                        <td style="color: var(--text3); font-size: 0.75rem;">${globalIndex}</td>
                         <td style="white-space: nowrap;">${formatearFechaConHora(p.payment_date)}</td>
                         <td><b>${p.client_name || client.name || 'Cliente'}</b></td>
                         <td><span class="pill p-gr">${planName}</span></td>
@@ -1129,7 +1148,7 @@ async function renderReports() {
                 `;
             }).join('');
 
-            if (reportCount) reportCount.textContent = String(sorted.length);
+            if (reportCount) reportCount.textContent = String(totalItems);
             if (reportClientCount) reportClientCount.textContent = String(uniqueClientCount);
             if (reportTotal) reportTotal.textContent = `S/ ${totalMonth.toFixed(2)}`;
             currentReportRows = sorted;
@@ -1165,6 +1184,16 @@ async function renderReports() {
                 }).join('');
             }
         }
+
+        // Render pagination
+        renderPagination('reportsPagination', {
+            key: stateKey,
+            currentPage: page,
+            totalPages,
+            totalItems: paginatedResult.total,
+            limit,
+            onPageChange: (p, l) => renderReports(p)
+        });
 
         if (selectedClientId !== 'all') {
             const targetClient = clientById.get(String(selectedClientId));
@@ -1287,7 +1316,7 @@ async function renderPlans() {
     } catch (e) { console.error(e); }
 }
 
-async function renderPaymentsPage() {
+async function renderPaymentsPage(page = 1) {
     const tb = document.getElementById('tbPayFull');
     const sel = document.getElementById('selPayClient');
     const searchInput = document.getElementById('selPayClientSearch');
@@ -1297,9 +1326,8 @@ async function renderPaymentsPage() {
     if (!tb || !sel || !searchInput || !searchResults) return;
 
     try {
-        const [clients, payments, plans] = await Promise.all([
+        const [clients, plans] = await Promise.all([
             ClientService.getAll(),
-            Api.get('/payments'),
             PlanService.getAll()
         ]);
 
@@ -1398,61 +1426,71 @@ async function renderPaymentsPage() {
             payTimeInput.value = getCurrentTimeInDeviceHm();
         }
 
-        // Actualizar tabla de pagos con búsqueda y botones de acción
-        const renderPaymentHistory = (query = '') => {
-            if (!payments.length) {
-                tb.innerHTML = '<tr><td colspan="6" class="empty">No hay pagos registrados</td></tr>';
-                return;
-            }
+        // Load payments with pagination
+        const stateKey = 'payments';
+        if (!currentPaginationState[stateKey]) currentPaginationState[stateKey] = { page: 1, limit: 20 };
+        currentPaginationState[stateKey].page = page;
+        const limit = currentPaginationState[stateKey].limit || 20;
 
-            const mergedQuery = [globalClientSearch, query].filter(Boolean).join(' ');
-            const normalQ = normalizeText(mergedQuery);
-            let filtered = payments;
+        const searchTerm = normalizeText((globalClientSearch + ' ' + (payHistorySearch?.value || '')).trim());
+        
+        const result = await PaymentService.getAll({
+            page,
+            limit,
+            search: searchTerm
+        });
 
-            if (normalQ) {
-                filtered = payments.filter(p => {
-                    const clientName = normalizeText(p.client_name || '');
-                    const boleta = normalizeText(p.receipt_number || `B-${String(p.id).padStart(4, '0')}`);
-                    return clientName.includes(normalQ) || boleta.includes(normalQ);
-                });
-            }
+        const payments = result.data;
+        const { total, totalPages } = result;
 
-            if (!filtered.length) {
-                tb.innerHTML = '<tr><td colspan="6" class="empty">Sin coincidencias</td></tr>';
-                return;
-            }
-
-            tb.innerHTML = filtered.reverse().map(p => {
-                const receiptNumber = p.receipt_number || `B-${String(p.id).padStart(4, '0')}`;
-                return `
-                    <tr>
-                        <td style="white-space: nowrap;">${formatearFechaConHora(p.payment_date)}</td>
-                        <td><b>${p.client_name || 'Cliente'}</b></td>
-                        <td style="color: var(--green); font-weight: 700;">S/ ${p.amount}</td>
-                        <td><span class="pill p-gr">${p.method}</span></td>
-                        <td><span class="pill p-b">${receiptNumber}</span></td>
-                        <td style="display: flex; gap: 0.4rem; justify-content: center;">
-                            <button class="ib" title="Descargar PDF" onclick="viewReceipt(${p.id})"><i data-lucide="download" size="16"></i></button>
-                            <button class="ib" title="Ver recibo" onclick="openReportBoleta(${p.id})"><i data-lucide="eye" size="16"></i></button>
-                            <button class="ib" title="Eliminar pago" onclick="deletePayment(${p.id})" style="color: var(--red);"><i data-lucide="trash-2" size="16"></i></button>
-                        </td>
-                    </tr>
-                `;
-            }).join('');
-            lucide.createIcons();
-        };
-
-        renderPaymentHistory();
-
-        if (payHistorySearch && globalClientSearch && !payHistorySearch.value) {
-            payHistorySearch.value = globalClientSearch;
-            renderPaymentHistory(payHistorySearch.value);
+        if (!payments.length) {
+            tb.innerHTML = '<tr><td colspan="6" class="empty">No hay pagos registrados</td></tr>';
+            renderPagination('paymentsPagination', {
+                key: stateKey,
+                currentPage: page,
+                totalPages: 1,
+                totalItems: 0,
+                limit,
+                onPageChange: (p, l) => renderPaymentsPage(p)
+            });
+            return;
         }
 
-        // Agregar búsqueda en tiempo real
+        tb.innerHTML = payments.map((p, i) => {
+            const receiptNumber = p.receipt_number || `B-${String(p.id).padStart(4, '0')}`;
+            const globalIndex = (page - 1) * limit + i + 1;
+            return `
+                <tr>
+                    <td style="white-space: nowrap;">${formatearFechaConHora(p.payment_date)}</td>
+                    <td><b>${p.client_name || 'Cliente'}</b></td>
+                    <td style="color: var(--green); font-weight: 700;">S/ ${p.amount}</td>
+                    <td><span class="pill p-gr">${p.method}</span></td>
+                    <td><span class="pill p-b">${receiptNumber}</span></td>
+                    <td style="display: flex; gap: 0.4rem; justify-content: center;">
+                        <button class="ib" title="Descargar PDF" onclick="viewReceipt(${p.id})"><i data-lucide="download" size="16"></i></button>
+                        <button class="ib" title="Ver recibo" onclick="openReportBoleta(${p.id})"><i data-lucide="eye" size="16"></i></button>
+                        <button class="ib" title="Eliminar pago" onclick="deletePayment(${p.id})" style="color: var(--red);"><i data-lucide="trash-2" size="16"></i></button>
+                    </td>
+                </tr>
+            `;
+        }).join('');
+        lucide.createIcons();
+
+        // Render pagination
+        renderPagination('paymentsPagination', {
+            key: stateKey,
+            currentPage: page,
+            totalPages,
+            totalItems: total,
+            limit,
+            onPageChange: (p, l) => renderPaymentsPage(p)
+        });
+
+        // Set up search handlers (only once)
         if (payHistorySearch && !payHistorySearch.dataset.boundSearch) {
             payHistorySearch.oninput = () => {
-                renderPaymentHistory(payHistorySearch.value);
+                resetPagination('payments');
+                renderPaymentsPage(1);
             };
             payHistorySearch.dataset.boundSearch = 'true';
         }
@@ -1823,19 +1861,20 @@ async function renderStats() {
     }
 }
 
-async function renderClients(targetId = 'tbClFull') {
+async function renderClients(targetId = 'tbClFull', page = 1) {
     const tb = document.getElementById(targetId);
     if (!tb) return;
     
-    try {
-        const [clients, plans] = await Promise.all([
-            ClientService.getAll(),
-            PlanService.getAll()
-        ]);
+    // Guardar página actual en estado global
+    const stateKey = 'clients';
+    if (!currentPaginationState[stateKey]) currentPaginationState[stateKey] = { page: 1, limit: 20 };
+    currentPaginationState[stateKey].page = page;
 
-        // Poblar select de planes si está vacío (solo la primera vez o si cambia la página)
+    try {
+        // Poblar select de planes si está vacío
         const filterPlan = document.getElementById('filterPlan');
         if (filterPlan && filterPlan.options.length <= 1) {
+            const plans = await PlanService.getAll();
             filterPlan.innerHTML = '<option value="all">Todos los planes</option>' + 
                 plans.map(p => `<option value="${p.id}">${p.name}</option>`).join('');
         }
@@ -1845,41 +1884,46 @@ async function renderClients(targetId = 'tbClFull') {
         const statusFilter = activeTab ? activeTab.dataset.filter : 'todos';
         const planFilter = filterPlan ? filterPlan.value : 'all';
         const searchTerm = normalizeSearchText(globalClientSearch);
+        
+        const limit = currentPaginationState[stateKey].limit || 20;
 
-        // Aplicar filtros
-        let filtered = clients;
-        if (statusFilter !== 'todos') {
-            filtered = filtered.filter((c) => {
-                const serviceStatus = String(c.status || '').toLowerCase() === 'suspendido' ? 'suspendido' : 'activo';
-                return serviceStatus === statusFilter;
-            });
-        }
-        if (planFilter !== 'all') {
-            filtered = filtered.filter(c => c.plan_id == planFilter);
-        }
-        if (searchTerm) {
-            filtered = filtered.filter((c) => {
-                const searchable = [c.name, c.dni, c.phone, c.address, c.plan_name, c.status]
-                    .map((item) => normalizeSearchText(item))
-                    .join(' ');
-                return searchable.includes(searchTerm);
-            });
-        }
+        // Llamar API con paginación
+        const result = await ClientService.getAll({
+            page,
+            limit,
+            search: searchTerm,
+            statusFilter,
+            planFilter
+        });
 
-        if (!filtered.length) {
+        const clients = result.data;
+        const { total, totalPages } = result;
+
+        if (!clients.length) {
             tb.innerHTML = `<tr><td colspan="8" class="empty">No se encontraron clientes con estos filtros</td></tr>`;
+            renderPagination('clientsPagination', {
+                key: stateKey,
+                currentPage: page,
+                totalPages: 1,
+                totalItems: 0,
+                limit,
+                onPageChange: (p, l) => renderClients(targetId, p)
+            });
             return;
         }
         
-        tb.innerHTML = filtered.map((c, i) => {
+        tb.innerHTML = clients.map((c, i) => {
             const firstLetter = c.name.charAt(0);
             const statusLabel = String(c.status || '').toLowerCase() === 'suspendido' ? 'suspendido' : 'activo';
             const planColor = c.plan_color || 'var(--text3)';
             const canSendReminder = statusLabel !== 'suspendido';
             
+            // Índice global (considerando página)
+            const globalIndex = (page - 1) * limit + i + 1;
+            
             return `
                 <tr>
-                    <td style="text-align: center; color: var(--text3); font-size: 0.75rem;">${i + 1}</td>
+                    <td style="text-align: center; color: var(--text3); font-size: 0.75rem;">${globalIndex}</td>
                     <td>
                         <div class="cl-cell">
                             <div class="cl-av" style="background: ${planColor}20; color: ${planColor}; border-color: ${planColor}40;">${firstLetter}</div>
@@ -1926,6 +1970,17 @@ async function renderClients(targetId = 'tbClFull') {
             `;
         }).join('');
         lucide.createIcons();
+
+        // Renderizar paginación
+        renderPagination('clientsPagination', {
+            key: stateKey,
+            currentPage: page,
+            totalPages,
+            totalItems: total,
+            limit,
+            onPageChange: (p, l) => renderClients(targetId, p)
+        });
+
     } catch (error) {
         console.error('Error renderClients:', error);
         tb.innerHTML = '<tr><td colspan="8" class="empty">Error al cargar clientes</td></tr>';
@@ -1939,14 +1994,17 @@ async function applyGlobalSearchToActivePage() {
 
     try {
         if (clientsPage && clientsPage.classList.contains('active') && typeof renderClients === 'function') {
+            resetPagination('clients');
             await renderClients('tbClFull');
         }
 
         if (paymentsPage && paymentsPage.classList.contains('active') && typeof renderPaymentsPage === 'function') {
+            resetPagination('payments');
             await renderPaymentsPage();
         }
 
         if (reportsPage && reportsPage.classList.contains('active') && typeof renderReports === 'function') {
+            resetPagination('reports');
             await renderReports();
         }
     } catch (error) {
@@ -2268,6 +2326,7 @@ function initApp() {
             btn.onclick = () => {
                 clientTabs.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
                 btn.classList.add('active');
+                resetPagination('clients');
                 renderClients('tbClFull');
             };
         });
@@ -2276,7 +2335,10 @@ function initApp() {
     // Clientes: Filtro de plan
     const filterPlan = document.getElementById('filterPlan');
     if (filterPlan) {
-        filterPlan.onchange = () => renderClients('tbClFull');
+        filterPlan.onchange = () => {
+            resetPagination('clients');
+            renderClients('tbClFull');
+        };
     }
 
     const btnNotifPageRefresh = document.getElementById('btnNotifPageRefresh');
@@ -2864,3 +2926,142 @@ function getCurrentTimeInDeviceHm() {
 
 function openMo(id) { document.getElementById(id).classList.add('open'); }
 function closeMo(id) { document.getElementById(id).classList.remove('open'); }
+
+// ============================================
+// UTILIDAD DE PAGINACIÓN REUTILIZABLE
+// ============================================
+let currentPaginationState = {
+    clients: { page: 1, limit: 20 },
+    payments: { page: 1, limit: 20 },
+    reports: { page: 1, limit: 20 }
+};
+
+/**
+ * Renderiza controles de paginación en un contenedor
+ * @param {string} containerId - ID del elemento contenedor
+ * @param {Object} options
+ *   - currentPage: número de página actual (1-based)
+ *   - totalPages: total de páginas
+ *   - totalItems: total de items
+ *   - limit: items por página
+ *   - onPageChange: callback(page, limit) cuando cambia la página
+ *   - key: clave única para el estado (ej: 'clients', 'payments', 'reports')
+ *   - showPerPageSelector: mostrar selector de items por página
+ */
+function renderPagination(containerId, options) {
+    const {
+        currentPage,
+        totalPages,
+        totalItems,
+        limit,
+        onPageChange,
+        key = 'default',
+        showPerPageSelector = false
+    } = options;
+
+    const container = document.getElementById(containerId);
+    if (!container) return;
+
+    if (!currentPaginationState[key]) {
+        currentPaginationState[key] = { page: 1, limit: limit || 20 };
+    }
+    currentPaginationState[key].page = currentPage;
+    currentPaginationState[key].limit = limit;
+
+    const startItem = totalItems === 0 ? 0 : (currentPage - 1) * limit + 1;
+    const endItem = Math.min(currentPage * limit, totalItems);
+
+    let html = `
+        <div class="pagination" style="display: flex; align-items: center; justify-content: center; gap: 0.4rem; margin-top: 1rem; flex-wrap: wrap;">
+            <div class="pagination-info" style="color: var(--text2); font-size: 0.75rem; margin-right: 0.5rem;">
+                Mostrando ${startItem}-${endItem} de ${totalItems}
+            </div>
+    `;
+
+    if (currentPage > 1) {
+        html += `<button class="pagination-btn" data-page="1" title="Primera página" style="padding: 0.3rem 0.6rem; border: 1px solid var(--border); background: var(--bg2); color: var(--text); border-radius: 6px; cursor: pointer; font-size: 0.75rem;">&laquo;&laquo;</button>`;
+        html += `<button class="pagination-btn" data-page="${currentPage - 1}" title="Página anterior" style="padding: 0.3rem 0.6rem; border: 1px solid var(--border); background: var(--bg2); color: var(--text); border-radius: 6px; cursor: pointer; font-size: 0.75rem;">&laquo; Ant</button>`;
+    } else {
+        html += `<button class="pagination-btn" disabled style="padding: 0.3rem 0.6rem; border: 1px solid var(--border); background: var(--bg2); color: var(--text3); border-radius: 6px; cursor: not-allowed; font-size: 0.75rem; opacity: 0.5;">&laquo;&laquo;</button>`;
+        html += `<button class="pagination-btn" disabled style="padding: 0.3rem 0.6rem; border: 1px solid var(--border); background: var(--bg2); color: var(--text3); border-radius: 6px; cursor: not-allowed; font-size: 0.75rem; opacity: 0.5;">&laquo; Ant</button>`;
+    }
+
+    let startPage = Math.max(1, currentPage - 2);
+    let endPage = Math.min(totalPages, startPage + 4);
+    if (endPage - startPage < 4) {
+        startPage = Math.max(1, endPage - 4);
+    }
+
+    if (startPage > 1) {
+        html += `<span style="color: var(--text2); font-size: 0.75rem; padding: 0 0.3rem;">...</span>`;
+    }
+
+    for (let i = startPage; i <= endPage; i++) {
+        if (i === currentPage) {
+            html += `<button class="pagination-btn active" data-page="${i}" style="padding: 0.3rem 0.6rem; border: 1px solid var(--blue); background: var(--blue); color: white; border-radius: 6px; cursor: default; font-size: 0.75rem; font-weight: 600;">${i}</button>`;
+        } else {
+            html += `<button class="pagination-btn" data-page="${i}" style="padding: 0.3rem 0.6rem; border: 1px solid var(--border); background: var(--bg2); color: var(--text); border-radius: 6px; cursor: pointer; font-size: 0.75rem;">${i}</button>`;
+        }
+    }
+
+    if (endPage < totalPages) {
+        html += `<span style="color: var(--text2); font-size: 0.75rem; padding: 0 0.3rem;">...</span>`;
+    }
+
+    if (currentPage < totalPages) {
+        html += `<button class="pagination-btn" data-page="${currentPage + 1}" title="Página siguiente" style="padding: 0.3rem 0.6rem; border: 1px solid var(--border); background: var(--bg2); color: var(--text); border-radius: 6px; cursor: pointer; font-size: 0.75rem;">Sig &raquo;</button>`;
+        html += `<button class="pagination-btn" data-page="${totalPages}" title="Última página" style="padding: 0.3rem 0.6rem; border: 1px solid var(--border); background: var(--bg2); color: var(--text); border-radius: 6px; cursor: pointer; font-size: 0.75rem;">&raquo;&raquo;</button>`;
+    } else {
+        html += `<button class="pagination-btn" disabled style="padding: 0.3rem 0.6rem; border: 1px solid var(--border); background: var(--bg2); color: var(--text3); border-radius: 6px; cursor: not-allowed; font-size: 0.75rem; opacity: 0.5;">Sig &raquo;</button>`;
+        html += `<button class="pagination-btn" disabled style="padding: 0.3rem 0.6rem; border: 1px solid var(--border); background: var(--bg2); color: var(--text3); border-radius: 6px; cursor: not-allowed; font-size: 0.75rem; opacity: 0.5;">&raquo;&raquo;</button>`;
+    }
+
+    if (showPerPageSelector) {
+        html += `
+            <div style="margin-left: 1rem; display: flex; align-items: center; gap: 0.3rem;">
+                <span style="font-size: 0.7rem; color: var(--text2);">Por página:</span>
+                <select id="paginationPerPage_${key}" class="fi" style="padding: 0.25rem 0.5rem; font-size: 0.75rem; width: auto;">
+                    <option value="10" ${limit === 10 ? 'selected' : ''}>10</option>
+                    <option value="20" ${limit === 20 ? 'selected' : ''}>20</option>
+                    <option value="50" ${limit === 50 ? 'selected' : ''}>50</option>
+                    <option value="100" ${limit === 100 ? 'selected' : ''}>100</option>
+                </select>
+            </div>
+        `;
+    }
+
+    html += `</div>`;
+    container.innerHTML = html;
+
+    container.querySelectorAll('.pagination-btn[data-page]').forEach(btn => {
+        btn.onclick = () => {
+            const page = parseInt(btn.dataset.page);
+            if (page && page !== currentPage && onPageChange) {
+                onPageChange(page);
+            }
+        };
+    });
+
+    if (showPerPageSelector) {
+        const perPageSelect = container.querySelector(`#paginationPerPage_${key}`);
+        if (perPageSelect) {
+            perPageSelect.onchange = () => {
+                const newLimit = parseInt(perPageSelect.value);
+                currentPaginationState[key].limit = newLimit;
+                if (onPageChange) {
+                    onPageChange(1, newLimit);
+                }
+            };
+        }
+    }
+}
+
+function getPaginationState(key) {
+    return currentPaginationState[key] || { page: 1, limit: 20 };
+}
+
+function resetPagination(key) {
+    if (currentPaginationState[key]) {
+        currentPaginationState[key].page = 1;
+    }
+}
