@@ -101,6 +101,20 @@ const ClientService = {
         const query = new URLSearchParams(params).toString();
         return Api.get(`/clients${query ? '?' + query : ''}`);
     },
+    // Obtiene TODOS los clientes sin paginación (para dashboard/stats)
+    getAllForStats: async () => {
+        const allClients = [];
+        let page = 1;
+        const limit = 100; // max del backend
+        while (true) {
+            const result = await Api.get(`/clients?page=${page}&limit=${limit}`);
+            if (!result.data || result.data.length === 0) break;
+            allClients.push(...result.data);
+            if (page >= result.totalPages) break;
+            page++;
+        }
+        return allClients;
+    },
     getById: (id) => Api.get(`/clients/${id}`),
     create: (data) => Api.post('/clients', data),
     update: (id, data) => Api.put(`/clients/${id}`, data),
@@ -111,11 +125,38 @@ const PaymentService = {
     getAll: (params = {}) => {
         const query = new URLSearchParams(params).toString();
         return Api.get(`/payments${query ? '?' + query : ''}`);
+    },
+    // Obtiene TODOS los pagos sin paginación (para dashboard/stats)
+    getAllForStats: async () => {
+        const allPayments = [];
+        let page = 1;
+        const limit = 100;
+        while (true) {
+            const result = await Api.get(`/payments?page=${page}&limit=${limit}`);
+            if (!result.data || result.data.length === 0) break;
+            allPayments.push(...result.data);
+            if (page >= result.totalPages) break;
+            page++;
+        }
+        return allPayments;
     }
 };
 
 const PlanService = {
-    getAll: () => Api.get('/plans')
+    getAll: () => Api.get('/plans'),
+    getAllForStats: async () => {
+        const allPlans = [];
+        let page = 1;
+        const limit = 100;
+        while (true) {
+            const result = await Api.get(`/plans?page=${page}&limit=${limit}`);
+            if (!result.data || result.data.length === 0) break;
+            allPlans.push(...result.data);
+            if (page >= result.totalPages) break;
+            page++;
+        }
+        return allPlans;
+    }
 };
 
 const WhatsAppService = {
