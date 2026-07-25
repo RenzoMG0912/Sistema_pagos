@@ -199,5 +199,5 @@ const MessageTemplateService = {
 const UserService = {
     getProfile: () => Api.get('/user/profile'),
     updateUsername: (username) => Api.put('/user/username', { username }),
-    changePassword: (new_password) => Api.put('/user/password', { new_password })
+    changePassword: (new_password) => Api.put('/user/password', { newPassword: new_password })
 };
