@@ -166,26 +166,11 @@ app.put('/api/user/username', authenticateToken, async (req, res) => {
 
 // Cambiar contraseña
 app.put('/api/user/password', authenticateToken, async (req, res) => {
-    const { currentPassword, newPassword } = req.body;
-    if (!currentPassword || !newPassword || newPassword.length < 6) {
-        return res.status(400).json({ success: false, message: 'Contraseña actual y nueva (mínimo 6 caracteres) requeridas' });
+    const { newPassword } = req.body;
+    if (!newPassword || newPassword.length < 6) {
+        return res.status(400).json({ success: false, message: 'Nueva contraseña requerida (mínimo 6 caracteres)' });
     }
     try {
-        const [rows] = await db.query('SELECT password FROM users WHERE id = ?', [req.user.id]);
-        if (!rows.length) {
-            return res.status(404).json({ success: false, message: 'Usuario no encontrado' });
-        }
-        const user = rows[0];
-        const isHashed = /^\$2[aby]\$\d{2}\$/.test(user.password || '');
-        let isValid = false;
-        if (isHashed) {
-            isValid = await bcrypt.compare(currentPassword, user.password);
-        } else {
-            isValid = user.password === currentPassword;
-        }
-        if (!isValid) {
-            return res.status(401).json({ success: false, message: 'Contraseña actual incorrecta' });
-        }
         const hashedPassword = await bcrypt.hash(newPassword, 10);
         await db.query('UPDATE users SET password = ? WHERE id = ?', [hashedPassword, req.user.id]);
         res.json({ success: true, message: 'Contraseña actualizada correctamente' });

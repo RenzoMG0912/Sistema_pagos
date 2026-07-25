@@ -3145,16 +3145,15 @@ async function renderProfile() {
         if (fPass) {
             fPass.onsubmit = async (e) => {
                 e.preventDefault();
-                const curr = document.getElementById('currentPassword').value;
                 const newP = document.getElementById('newPassword').value;
                 const conf = document.getElementById('confirmPassword').value;
                 
-                if (!curr || !newP || !conf) return notificar('Error', 'Completa todos los campos', 'error');
+                if (!newP || !conf) return notificar('Error', 'Completa todos los campos', 'error');
                 if (newP.length < 6) return notificar('Error', 'Mínimo 6 caracteres', 'error');
                 if (newP !== conf) return notificar('Error', 'No coinciden', 'error');
                 
                 try {
-                    const res = await UserService.changePassword(curr, newP);
+                    const res = await UserService.changePassword(newP);
                     if (res.success) {
                         notificar('Éxito', 'Contraseña actualizada', 'success');
                         fPass.reset();
@@ -3172,7 +3171,6 @@ async function renderProfile() {
 
 function setupProfilePasswordToggles() {
     const toggles = [
-        { btn: 'toggleCurrentPass', input: 'currentPassword' },
         { btn: 'toggleNewPass', input: 'newPassword' },
         { btn: 'toggleConfirmPass', input: 'confirmPassword' }
     ];
