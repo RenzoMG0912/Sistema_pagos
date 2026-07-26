@@ -185,6 +185,41 @@ router.post('/', async (req, res) => {
     }
 });
 
+router.get('/:id/receipt-pdf', async (req, res) => {
+    try {
+        const { id } = req.params;
+        const [payments] = await db.query(`
+            SELECT p.*, c.name AS client_name
+            FROM payments p
+            JOIN clients c ON p.client_id = c.id
+            WHERE p.id = ?
+        `, [id]);
+        if (!payments.length) return res.status(404).json({ message: 'Pago no encontrado' });
+        const payment = payments[0];
+
+        const [clients] = await db.query(`
+            SELECT c.*, pl.name AS plan_name, pl.color AS plan_color
+            FROM clients c
+            LEFT JOIN plans pl ON c.plan_id = pl.id
+            WHERE c.id = ?
+        `, [payment.client_id]);
+        if (!clients.length) return res.status(404).json({ message: 'Cliente no encontrado' });
+        const client = clients[0];
+        const plan = { name: client.plan_name, color: client.plan_color };
+
+        const { generateReceiptPdf } = require('../services/pdf.service');
+        const pdfBuffer = await generateReceiptPdf(payment, client, plan);
+
+        const receiptNumber = payment.receipt_number || `B-${String(payment.id).padStart(4, '0')}`;
+        res.setHeader('Content-Type', 'application/pdf');
+        res.setHeader('Content-Disposition', `attachment; filename="boleta_${receiptNumber}.pdf"`);
+        res.send(pdfBuffer);
+    } catch (error) {
+        console.error('Error generando PDF:', error.message);
+        res.status(500).json({ error: error.message });
+    }
+});
+
 router.delete('/:id', async (req, res) => {
     const { id } = req.params;
     try {

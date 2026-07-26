@@ -626,24 +626,18 @@ async function printSelectedBoleta(paymentId) {
     }
 
     try {
-        const [client, plans] = await Promise.all([
-            ClientService.getById(payment.client_id),
-            PlanService.getAll()
-        ]);
-        const plan = plans.find((p) => p.id == client.plan_id);
-
-        const element = document.createElement('div');
-        element.innerHTML = buildBoletaHtml(payment, client, plan);
-
-        const opt = {
-            margin: 10,
-            filename: `boleta_${payment.receipt_number || payment.id}.pdf`,
-            image: { type: 'jpeg', quality: 0.98 },
-            html2canvas: { scale: 2, backgroundColor: '#ffffff', useCORS: true, logging: false },
-            jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }
-        };
-
-        await html2pdf().set(opt).from(element).save();
+        const receiptNumber = payment.receipt_number || `B-${String(payment.id).padStart(4, '0')}`;
+        const res = await fetch(`${API_URL}/payments/${payment.id}/receipt-pdf`, {
+            headers: { Authorization: `Bearer ${sessionStorage.getItem('token')}` }
+        });
+        if (!res.ok) throw new Error('Error al generar PDF');
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `boleta_${receiptNumber}.pdf`;
+        a.click();
+        URL.revokeObjectURL(url);
         notificar('PDF generado', 'La boleta se descargó correctamente.', 'success');
     } catch (error) {
         console.error(error);
@@ -675,8 +669,6 @@ async function sendSelectedBoletaWa(paymentId) {
         }
 
         const plan = plans.find((p) => p.id == client.plan_id);
-        const element = document.createElement('div');
-        element.innerHTML = buildBoletaHtml(payment, client, plan);
 
         const receiptNumber = payment.receipt_number || `B-${String(payment.id).padStart(4, '0')}`;
         const fecha = formatearFechaSimple(payment.payment_date);
@@ -692,16 +684,17 @@ async function sendSelectedBoletaWa(paymentId) {
             method: payment.method || 'N/A'
         });
 
-        const opt = {
-            margin: 10,
-            filename: fileName,
-            image: { type: 'jpeg', quality: 0.85 },
-            html2canvas: { scale: 1.4, backgroundColor: '#ffffff', useCORS: true, logging: false },
-            jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }
-        };
-
-        const dataUri = await html2pdf().set(opt).from(element).outputPdf('datauristring');
-        const documentBase64 = String(dataUri || '').split(',')[1] || '';
+        const pdfRes = await fetch(`${API_URL}/payments/${payment.id}/receipt-pdf`, {
+            headers: { Authorization: `Bearer ${sessionStorage.getItem('token')}` }
+        });
+        if (!pdfRes.ok) throw new Error('Error al generar PDF');
+        const pdfBlob = await pdfRes.blob();
+        const documentBase64 = await new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onloadend = () => resolve(String(reader.result || '').split(',')[1] || '');
+            reader.onerror = reject;
+            reader.readAsDataURL(pdfBlob);
+        });
 
         if (!documentBase64) {
             throw new Error('No se pudo generar el PDF de la boleta.');
@@ -1197,6 +1190,11 @@ async function renderReports(page = 1) {
         });
 
         if (selectedClientId !== 'all') {
+            const fromDate = parseDateValue(selectedFrom);
+            const toDate = parseDateValue(selectedTo);
+            const startKey = fromDate ? fromDate.getFullYear() * 100 + (fromDate.getMonth() + 1) : 0;
+            const endKey = toDate ? toDate.getFullYear() * 100 + (toDate.getMonth() + 1) : 999999;
+
             const targetClient = clientById.get(String(selectedClientId));
             const clientPayments = boletasPayments
                 .filter((p) => {
@@ -2439,23 +2437,19 @@ window.viewReceipt = async (paymentId) => {
             return;
         }
 
-        const plans = await PlanService.getAll();
-        const plan = plans.find(p => p.id == client.plan_id);
-
-        const element = document.createElement('div');
-        element.innerHTML = buildBoletaHtml(payment, client, plan);
-
         const receiptNumber = payment.receipt_number || `B-${String(payment.id).padStart(4, '0')}`;
 
-        const opt = {
-            margin: 10,
-            filename: `boleta_${receiptNumber}.pdf`,
-            image: { type: 'image/jpeg', quality: 0.98 },
-            html2canvas: { scale: 2, backgroundColor: '#ffffff', useCORS: true, logging: false },
-            jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }
-        };
-
-        html2pdf().set(opt).from(element).save();
+        const res = await fetch(`${API_URL}/payments/${payment.id}/receipt-pdf`, {
+            headers: { Authorization: `Bearer ${sessionStorage.getItem('token')}` }
+        });
+        if (!res.ok) throw new Error('Error al generar PDF');
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `boleta_${receiptNumber}.pdf`;
+        a.click();
+        URL.revokeObjectURL(url);
         notificar('PDF Generado', 'El recibo se descargó exitosamente', 'success');
     } catch (err) {
         console.error(err);

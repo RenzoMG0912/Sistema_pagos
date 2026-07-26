@@ -145,17 +145,8 @@ const PaymentService = {
 const PlanService = {
     getAll: () => Api.get('/plans'),
     getAllForStats: async () => {
-        const allPlans = [];
-        let page = 1;
-        const limit = 100;
-        while (true) {
-            const result = await Api.get(`/plans?page=${page}&limit=${limit}`);
-            if (!result.data || result.data.length === 0) break;
-            allPlans.push(...result.data);
-            if (page >= result.totalPages) break;
-            page++;
-        }
-        return allPlans;
+        const result = await Api.get('/plans');
+        return Array.isArray(result) ? result : (result.data || []);
     }
 };
 
