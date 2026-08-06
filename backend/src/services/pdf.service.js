@@ -191,6 +191,9 @@ function buildReceiptHtml(payment, client, plan) {
 <html>
 <head>
 <meta charset="UTF-8">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+Pro:wght@400;600;700;900&display=swap" rel="stylesheet">
 <style>
 @page { size: A4; margin: 10mm; }
 body { margin: 0; padding: 0; }
@@ -227,11 +230,11 @@ body { margin: 0; padding: 0; }
         <div style="font-size: 12px; font-weight: bold; color: #1e3a8a; margin-bottom: 10px;">Ciclo de facturación - ${cicloMonthLabel}</div>
         <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
             <div style="background: #ffffff; border: 1px solid #dbeafe; border-radius: 8px; padding: 10px; text-align: center;">
-                <div style="font-family: Arial, sans-serif; font-size: 14px; font-weight: 900; color: #2563eb;">${fechaInicioCiclo}</div>
+                <div style="font-family: 'Source Sans Pro', Arial, Helvetica, sans-serif; font-size: 15px; font-weight: 900; color: #2563eb;">${fechaInicioCiclo}</div>
                 <div style="font-family: Arial, sans-serif; font-size: 11px; font-weight: normal; color: #64748b; margin-top: 4px; text-transform: uppercase;">Inicio de ciclo</div>
             </div>
             <div style="background: #ffffff; border: 1px solid #dbeafe; border-radius: 8px; padding: 10px; text-align: center;">
-                <div style="font-family: Arial, sans-serif; font-size: 14px; font-weight: 900; color: #2563eb;">${fechaFinCiclo}</div>
+                <div style="font-family: 'Source Sans Pro', Arial, Helvetica, sans-serif; font-size: 15px; font-weight: 900; color: #2563eb;">${fechaFinCiclo}</div>
                 <div style="font-family: Arial, sans-serif; font-size: 11px; font-weight: normal; color: #64748b; margin-top: 4px; text-transform: uppercase;">Último día de pago</div>
             </div>
         </div>
