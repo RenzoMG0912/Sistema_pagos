@@ -58,6 +58,16 @@ function parseYmd(ymd) {
     return { year: +m[1], month: +m[2], day: +m[3] };
 }
 
+function toYmd(value) {
+    if (!value) return null;
+    if (value instanceof Date) {
+        if (Number.isNaN(value.getTime())) return null;
+        return `${value.getFullYear()}-${pad(value.getMonth() + 1)}-${pad(value.getDate())}`;
+    }
+    const m = String(value).match(/^(\d{4})-(\d{2})-(\d{2})/);
+    return m ? `${m[1]}-${m[2]}-${m[3]}` : null;
+}
+
 function lastDayOfMonth(y, mo) { return new Date(y, mo, 0).getDate(); }
 
 function calculateBillingCycle(paymentYmd, installYmd) {
@@ -92,9 +102,9 @@ function ymdToDateObj(ymd) {
 }
 
 function formatDueDate(dueDate) {
-    if (!dueDate) return '-';
-    const str = String(dueDate).slice(0, 10);
-    return formatDateDDMMYYYY(str);
+    const ymd = toYmd(dueDate);
+    if (!ymd) return '-';
+    return formatDateDDMMYYYY(ymd);
 }
 
 function getLogoBase64() {
@@ -117,7 +127,7 @@ function buildReceiptHtml(payment, client, plan) {
     const method = payment.method || '-';
     const observations = payment.observations || '';
 
-    const paymentDateStr = String(payment.payment_date || '').slice(0, 10);
+    const paymentDateStr = toYmd(payment.payment_date) || '';
     const paymentDateObj = ymdToDateObj(paymentDateStr) || new Date();
     const fechaFormato = `${pad(paymentDateObj.getDate())}/${pad(paymentDateObj.getMonth() + 1)}/${paymentDateObj.getFullYear()}`;
 
@@ -126,7 +136,7 @@ function buildReceiptHtml(payment, client, plan) {
     let fechaFinCiclo = '—';
     let proximoVencimiento = formatDueDate(client?.due_date);
 
-    const installDate = client?.installation_date ? String(client.installation_date).slice(0, 10) : null;
+    const installDate = toYmd(client?.installation_date);
 
     if (installDate) {
         const cycle = calculateBillingCycle(paymentDateStr, installDate);
@@ -146,7 +156,7 @@ function buildReceiptHtml(payment, client, plan) {
         const mo = paymentDateObj.getMonth();
         cicloMonthLabel = `${MONTHS_ES[mo]} ${yr}`;
         const daysInMonth = new Date(yr, mo + 1, 0).getDate();
-        const dueObj = ymdToDateObj(client?.due_date);
+        const dueObj = ymdToDateObj(toYmd(client?.due_date));
         const paymentDay = Number(client?.payment_day || dueObj?.getDate() || paymentDateObj.getDate());
         const cycleEndDay = Math.min(Math.max(paymentDay, 1), daysInMonth);
         const moText = pad(mo + 1);
