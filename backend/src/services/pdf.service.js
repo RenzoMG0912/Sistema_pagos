@@ -108,10 +108,27 @@ function formatDueDate(dueDate) {
 }
 
 function getLogoBase64() {
-    const logoPath = path.resolve(__dirname, '../../../frontend/assets/ultranet-logo.png');
-    if (!fs.existsSync(logoPath)) return '';
-    const buf = fs.readFileSync(logoPath);
-    return `data:image/png;base64,${buf.toString('base64')}`;
+    if (process.env.LOGO_PATH && fs.existsSync(process.env.LOGO_PATH)) {
+        const buf = fs.readFileSync(process.env.LOGO_PATH);
+        return `data:image/png;base64,${buf.toString('base64')}`;
+    }
+
+    let dir = __dirname;
+    for (let i = 0; i < 6; i++) {
+        const candidates = [
+            path.join(dir, 'assets', 'ultranet-logo.png'),
+            path.join(dir, 'httpdocs', 'assets', 'ultranet-logo.png'),
+            path.join(dir, 'frontend', 'assets', 'ultranet-logo.png')
+        ];
+        for (const logoPath of candidates) {
+            if (fs.existsSync(logoPath)) {
+                const buf = fs.readFileSync(logoPath);
+                return `data:image/png;base64,${buf.toString('base64')}`;
+            }
+        }
+        dir = path.dirname(dir);
+    }
+    return '';
 }
 
 function buildReceiptHtml(payment, client, plan) {
