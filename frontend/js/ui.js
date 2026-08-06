@@ -602,7 +602,7 @@ function buildBoletaHtml(payment, client, plan) {
             <div style="height: 1px; background: #eee; margin: 25px 0;"></div>
             
             <div style="text-align: center; color: #999; font-size: 11px;">
-                <div>Gracias por tu pago</div>
+                <div>Gracias por su preferencia</div>
             </div>
         </div>
     `;
