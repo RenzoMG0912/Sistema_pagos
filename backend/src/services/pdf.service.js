@@ -191,13 +191,16 @@ function buildReceiptHtml(payment, client, plan) {
 <html>
 <head>
 <meta charset="UTF-8">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+Pro:wght@400;600;700;900&display=swap" rel="stylesheet">
 <style>
 @page { size: A4; margin: 10mm; }
 body { margin: 0; padding: 0; }
 </style>
 </head>
 <body>
-<div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; background: #ffffff; padding: 30px; color: #333; border-radius: 16px; border: 1px solid #e8ecf3; box-shadow: 0 20px 48px rgba(8, 12, 32, 0.24); overflow: hidden;">
+<div style="font-family: Arial, sans-serif; max-width: 540px; margin: 0 auto; background: #ffffff; padding: 30px; color: #333; border-radius: 18px; border: 1px solid #e8ecf3; overflow: hidden;">
     <div style="text-align: center; margin-bottom: 25px; display: flex; align-items: center; justify-content: center; gap: 15px;">
         ${logoImg}
         <div>
@@ -227,12 +230,12 @@ body { margin: 0; padding: 0; }
         <div style="font-size: 12px; font-weight: bold; color: #1e3a8a; margin-bottom: 10px;">Ciclo de facturación - ${cicloMonthLabel}</div>
         <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
             <div style="background: #ffffff; border: 1px solid #dbeafe; border-radius: 8px; padding: 10px; text-align: center;">
-                <div style="font-size: 14px; font-weight: 800; color: #2563eb;">${fechaInicioCiclo}</div>
-                <div style="font-size: 10px; color: #64748b; margin-top: 4px; text-transform: uppercase;">Inicio de ciclo</div>
+                <div style="font-family: 'Source Sans Pro', Arial, Helvetica, sans-serif; font-size: 14px; font-weight: 900; color: #2F63F5;">${fechaInicioCiclo}</div>
+                <div style="font-family: Arial, sans-serif; font-size: 11px; font-weight: normal; color: #64748b; margin-top: 4px; text-transform: uppercase;">Inicio de ciclo</div>
             </div>
             <div style="background: #ffffff; border: 1px solid #dbeafe; border-radius: 8px; padding: 10px; text-align: center;">
-                <div style="font-size: 14px; font-weight: 800; color: #2563eb;">${fechaFinCiclo}</div>
-                <div style="font-size: 10px; color: #64748b; margin-top: 4px; text-transform: uppercase;">Último día de pago</div>
+                <div style="font-family: 'Source Sans Pro', Arial, Helvetica, sans-serif; font-size: 14px; font-weight: 900; color: #2F63F5;">${fechaFinCiclo}</div>
+                <div style="font-family: Arial, sans-serif; font-size: 11px; font-weight: normal; color: #64748b; margin-top: 4px; text-transform: uppercase;">Último día de pago</div>
             </div>
         </div>
     </div>
@@ -273,7 +276,7 @@ body { margin: 0; padding: 0; }
     <div style="height: 1px; background: #eee; margin: 25px 0;"></div>
 
     <div style="text-align: center; color: #999; font-size: 11px;">
-        <div>Gracias por tu pago</div>
+        <div>Gracias por su preferencia</div>
     </div>
 </div>
 </body>
@@ -286,6 +289,7 @@ async function generateReceiptPdf(payment, client, plan) {
     try {
         const html = buildReceiptHtml(payment, client, plan);
         await page.setContent(html, { waitUntil: 'networkidle0' });
+        await page.evaluate(() => document.fonts.ready);
         const pdfBuffer = await page.pdf({
             format: 'A4',
             printBackground: true,
