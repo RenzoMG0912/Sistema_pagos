@@ -1415,6 +1415,13 @@ async function renderPaymentsPage(page = 1) {
         searchResults.innerHTML = '';
         searchResults.style.display = 'none';
 
+        // Si venimos del historial de un cliente, dejarlo seleccionado y listo para cobrar
+        if (window.pendingPayClientId) {
+            const pendingClientId = window.pendingPayClientId;
+            window.pendingPayClientId = null;
+            applyClientSelection(pendingClientId);
+        }
+
         const payDateInput = document.getElementById('payDate');
         if (payDateInput && !payDateInput.value) {
             payDateInput.value = getTodayInDeviceYmd();
@@ -1503,8 +1510,11 @@ async function renderUpcomingDueDates() {
     if (!tb) return;
     try {
         const clients = await ClientService.getAllForStats();
+        // Se muestran los vencimientos más urgentes (primero los atrasados y luego los
+        // próximos). No se excluye el estado 'pagado' porque queda fijo tras cada pago y
+        // dejaba la lista vacía; solo se excluye a los clientes suspendidos.
         const upcoming = clients
-            .filter(c => c.status !== 'pagado' && c.status !== 'suspendido')
+            .filter(c => String(c.status || '').toLowerCase() !== 'suspendido')
             .sort((a, b) => {
                 const da = normalizeToMidday(a.due_date);
                 const db = normalizeToMidday(b.due_date);
@@ -1525,7 +1535,7 @@ async function renderUpcomingDueDates() {
             
             return `
                 <tr>
-                    <td><b>${c.name}</b></td>
+                    <td><b class="cl-name-link" onclick="openClientHistory(${c.id})" title="Ver historial de pagos y deuda">${c.name}</b></td>
                     <td><span class="pill p-gr">${c.plan_name || 'Básico'}</span></td>
                     <td style="color: ${color}; font-weight: 700;">${label}</td>
                     <td><button class="ib" onclick="sendWhatsApp(${c.id})"><i data-lucide="message-square" size="16"></i></button></td>
@@ -1833,19 +1843,997 @@ function changeReportCalendarMonth(offset) {
     renderReportCalendar();
 }
 
+// ==================== MOROSIDAD Y DEUDAS ====================
+// Analiza clientes + pagos reales contra la fecha actual (Lima) para clasificar
+// quiénes no pagan, cuánto deben y desde cuándo.
+
+let debtorsCache = [];
+let debtorsSourceCache = null; // { clients, payments } para filtrar sin volver a pedir todo
+let debtorsFilterTerm = ''; // término de la búsqueda global aplicado a la tabla
+const DEBTORS_PER_PAGE = 10;
+
+// Dibuja solo la pagina visible de la tabla de morosos (el resumen de KPIs sigue
+// calculado sobre todos los deudores).
+function renderDebtorsPage(page = 1, limit = null) {
+    const tb = document.getElementById('tbDebtors');
+    const pager = document.getElementById('debtorsPagination');
+    if (!tb) return;
+
+    const stateKey = 'debtors';
+    if (!currentPaginationState[stateKey]) currentPaginationState[stateKey] = { page: 1, limit: DEBTORS_PER_PAGE };
+    const state = currentPaginationState[stateKey];
+    if (limit) state.limit = limit;
+
+    const totalItems = debtorsCache.length;
+    const totalPages = Math.max(1, Math.ceil(totalItems / state.limit));
+    state.page = Math.min(Math.max(1, Number(page) || 1), totalPages);
+
+    const start = (state.page - 1) * state.limit;
+    const rows = debtorsCache.slice(start, start + state.limit);        if (!rows.length) {
+        const emptyMessage = debtorsFilterTerm
+            ? `Sin resultados para «${debtorsFilterTerm}»`
+            : 'Sin moras — todos los clientes están al día 🎉';
+        tb.innerHTML = `<tr><td colspan="7" class="empty">${emptyMessage}</td></tr>`;
+        if (pager) pager.innerHTML = '';
+        return;
+    }
+
+    tb.innerHTML = rows.map(d => {
+        const levelPill = d.level === 'critica' ? '<span class="pill p-r">Crítica</span>'
+            : d.level === 'grave' ? '<span class="pill p-a">Grave</span>'
+            : '<span class="pill p-b">Leve</span>';
+
+        const lastPayLabel = d.daysSinceLastPay === null
+            ? '<span style="color: var(--red);">Nunca</span>'
+            : `hace ${d.daysSinceLastPay}d`;
+
+        return `
+            <tr>
+                <td><b class="cl-name-link" onclick="openClientHistory(${d.id})" title="Ver historial de pagos y deuda">${d.name}</b></td>
+                <td><span class="pill p-gr">${d.plan}</span></td>
+                <td>${formatearFechaSoloDia(d.dueDate)}</td>
+                <td style="color: var(--red); font-weight: 700;">${d.daysOverdue}d</td>
+                <td>${lastPayLabel}</td>
+                <td style="font-weight: 700; color: var(--red);">S/ ${d.debt.toFixed(2)}</td>
+                <td>${levelPill}</td>
+            </tr>
+        `;
+    }).join('');
+
+    if (typeof lucide !== 'undefined') lucide.createIcons();
+
+    if (pager) {
+        if (totalItems <= state.limit) {
+            pager.innerHTML = '';
+        } else {
+            renderPagination('debtorsPagination', {
+                key: stateKey,
+                currentPage: state.page,
+                totalPages,
+                totalItems,
+                limit: state.limit,
+                onPageChange: (p, l) => renderDebtorsPage(p, l)
+            });
+        }
+    }
+}
+
+async function renderDebtorsStats(refresh = true) {
+    const tb = document.getElementById('tbDebtors');
+    if (!tb) return;
+
+    try {
+        // refresh = true vuelve a pedir los datos al servidor; false reutiliza lo ya
+        // cargado (la búsqueda de la barra superior solo filtra en el cliente).
+        if (refresh || !debtorsSourceCache) {
+            const [clients, payments] = await Promise.all([
+                ClientService.getAllForStats(),
+                PaymentService.getAllForStats().catch(() => [])
+            ]);
+            debtorsSourceCache = { clients, payments };
+        }
+
+        const { clients, payments } = debtorsSourceCache;
+
+        const todayYmd = getTodayInLimaYmd();
+        const today = normalizeToMidday(todayYmd);
+
+        // Último pago registrado por cliente (por fecha de pago)
+        const lastPaymentByClient = new Map();
+        for (const p of payments) {
+            const cid = String(p.client_id);
+            const prev = lastPaymentByClient.get(cid);
+            const payDate = normalizeToMidday(p.payment_date);
+            if (!prev || (payDate && prev.payDate && payDate > prev.payDate)) {
+                lastPaymentByClient.set(cid, { payDate, amount: Number(p.amount || 0), date: p.payment_date });
+            }
+        }
+
+        // Clasificar cada cliente según su fecha de vencimiento y su historial de pagos
+        let debtors = [];
+        for (const c of clients) {
+            if (c.status === 'suspendido') continue; // los suspendidos se gestionan aparte
+
+            const due = normalizeToMidday(c.due_date);
+            if (!due) continue;
+
+            const daysOverdue = Math.floor((today - due) / (1000 * 60 * 60 * 24));
+            const monthly = Number(c.monthly_amount || 0);
+
+            // Solo interesan los que ya vencieron
+            if (daysOverdue <= 0) continue;
+
+            // Meses completos de atraso (cada vencimiento incumplido = 1 mensualidad)
+            const monthsOverdue = Math.max(1, Math.floor(daysOverdue / 30));
+            const debt = monthly * monthsOverdue;
+
+            const last = lastPaymentByClient.get(String(c.id));
+            const daysSinceLastPay = last?.payDate ? Math.floor((today - last.payDate) / (1000 * 60 * 60 * 24)) : null;
+
+            // Severidad: leve (1-15d), grave (16-30d), crítica (>30d)
+            let level = 'leve';
+            if (daysOverdue > 30) level = 'critica';
+            else if (daysOverdue > 15) level = 'grave';
+
+            debtors.push({
+                id: c.id,
+                name: c.name,
+                dni: c.dni,
+                phone: c.phone,
+                plan: c.plan_name || '—',
+                monthly,
+                dueDate: c.due_date,
+                daysOverdue,
+                monthsOverdue,
+                debt,
+                lastPayment: last?.date || null,
+                daysSinceLastPay,
+                level
+            });
+        }
+
+        debtors.sort((a, b) => b.daysOverdue - a.daysOverdue);
+
+        // Búsqueda global de la barra superior: filtra por nombre, DNI, celular,
+        // plan, severidad, vencimiento, días de atraso y deuda.
+        const searchTerm = normalizeSearchText(globalClientSearch);
+        if (searchTerm) {
+            debtors = debtors.filter((d) => normalizeSearchText([
+                d.name,
+                d.dni,
+                d.phone,
+                d.plan,
+                d.level,
+                d.dueDate,
+                d.daysOverdue,
+                d.debt
+            ].join(' ')).includes(searchTerm));
+        }
+
+        debtorsFilterTerm = searchTerm ? String(globalClientSearch).trim() : '';
+
+        const filterInfo = document.getElementById('debtorsFilterInfo');
+        if (filterInfo) {
+            filterInfo.textContent = searchTerm
+                ? ` · Filtrando por «${String(globalClientSearch).trim()}»: ${debtors.length} resultado(s)`
+                : '';
+        }
+
+        const totalDebt = debtors.reduce((s, d) => s + d.debt, 0);
+        const criticos = debtors.filter(d => d.level === 'critica').length;
+        const graves = debtors.filter(d => d.level === 'grave').length;
+        const leves = debtors.filter(d => d.level === 'leve').length;
+
+        // KPIs superiores
+        const kpis = document.getElementById('debtorsKpis');
+        if (kpis) {
+            kpis.innerHTML = `
+                <div class="report-kpi">
+                    <span class="report-kpi-lbl">Deudores</span>
+                    <strong style="color: var(--amber);">${debtors.length}</strong>
+                </div>
+                <div class="report-kpi">
+                    <span class="report-kpi-lbl">Deuda total</span>
+                    <strong style="color: var(--red);">S/ ${totalDebt.toFixed(2)}</strong>
+                </div>
+                <div class="report-kpi">
+                    <span class="report-kpi-lbl">Críticos (+30d)</span>
+                    <strong style="color: var(--red);">${criticos}</strong>
+                </div>
+                <div class="report-kpi">
+                    <span class="report-kpi-lbl">Graves (16-30d)</span>
+                    <strong style="color: var(--amber);">${graves}</strong>
+                </div>
+                <div class="report-kpi">
+                    <span class="report-kpi-lbl">Leves (1-15d)</span>
+                    <strong style="color: var(--blue);">${leves}</strong>
+                </div>
+            `;
+        }
+
+        // Tabla de deudores: se guarda el listado completo y se dibuja paginado
+        debtorsCache = debtors;
+        const stateKey = 'debtors';
+        if (!currentPaginationState[stateKey]) currentPaginationState[stateKey] = { page: 1, limit: DEBTORS_PER_PAGE };
+        renderDebtorsPage(currentPaginationState[stateKey].page);
+    } catch (e) {
+        console.error('Error renderDebtorsStats:', e);
+        debtorsCache = [];
+        const tb = document.getElementById('tbDebtors');
+        if (tb) tb.innerHTML = '<tr><td colspan="7" class="empty">Error cargando morosidad</td></tr>';
+        const pager = document.getElementById('debtorsPagination');
+        if (pager) pager.innerHTML = '';
+    }
+}
+window.renderDebtorsStats = renderDebtorsStats;
+
+// ==================== MODAL: PROXIMOS VENCIMIENTOS ====================
+// Lista TODOS los clientes con su fecha de pago, los dias que faltan (o de atraso)
+// y su estado de cobranza. Se abre desde la tarjeta "Por vencer (4 dias)".
+
+let upcomingAllCache = [];
+let upcomingSearchTerm = '';
+const UPCOMING_PER_PAGE = 10;
+
+const UPCOMING_STATE_STYLES = {
+    'Pagado': 'p-g',
+    'Por vencer': 'p-a',
+    'Vencido': 'p-r',
+    'Pendiente': 'p-b',
+    'Suspendido': 'p-gr',
+    'Sin fecha': 'p-gr'
+};
+
+// Estado de cobranza: suspendido > vencido > pagado > por vencer > pendiente
+function resolveDueState(client, lastCycleEndYmd) {
+    const suspended = String(client.status || '').toLowerCase() === 'suspendido';
+    const due = normalizeToYmdFront(client.due_date);
+    const days = due ? getDiffInDays(due, getTodayInLimaYmd()) : null;
+
+    let state = 'Pendiente';
+    if (suspended) state = 'Suspendido';
+    else if (days === null) state = 'Sin fecha';
+    else if (days < 0) state = 'Vencido';
+    else if (lastCycleEndYmd && due && lastCycleEndYmd >= due) state = 'Pagado';
+    else if (days <= 4) state = 'Por vencer';
+
+    return { suspended, due, days, state };
+}
+
+function buildUpcomingRows(clients, payments) {
+    const clientById = new Map(clients.map((c) => [String(c.id), c]));
+    const lastCycleEndByClient = new Map();
+    const lastPaymentByClient = new Map();
+
+    // Cierre del ultimo ciclo pagado por cliente (dia de instalacion -> mismo dia del mes siguiente)
+    payments.forEach((payment) => {
+        const client = clientById.get(String(payment.client_id));
+        if (!client) return;
+
+        const cid = String(client.id);
+        const payYmdForLast = normalizeToYmdFront(payment.payment_date);
+        if (payYmdForLast && (!lastPaymentByClient.has(cid) || payYmdForLast > lastPaymentByClient.get(cid))) {
+            lastPaymentByClient.set(cid, payYmdForLast);
+        }
+
+        const anchor = normalizeToYmdFront(client.installation_date) || normalizeToYmdFront(client.due_date);
+        const payYmd = normalizeToYmdFront(payment.payment_date);
+        if (!anchor || !payYmd) return;
+
+        const cycle = calculateBillingCycleFront(payYmd, anchor);
+        if (!cycle) return;
+
+        const prev = lastCycleEndByClient.get(cid);
+        if (!prev || cycle.endDate > prev) lastCycleEndByClient.set(cid, cycle.endDate);
+    });
+
+    const rows = clients.map((client) => {
+        const info = resolveDueState(client, lastCycleEndByClient.get(String(client.id)) || null);
+
+        return {
+            id: client.id,
+            name: client.name,
+            dni: client.dni,
+            phone: client.phone,
+            plan: client.plan_name || '—',
+            planColor: client.plan_color || 'var(--text3)',
+            dueYmd: info.due,
+            days: info.days,
+            suspended: info.suspended,
+            state: info.state,
+            lastPaymentYmd: lastPaymentByClient.get(String(client.id)) || normalizeToYmdFront(client.last_payment_date)
+        };
+    });
+
+    // Primero los atrasados y los que vencen antes; los suspendidos al final
+    rows.sort((a, b) => {
+        if (a.suspended !== b.suspended) return a.suspended ? 1 : -1;
+        const daysA = a.days === null ? 99999 : a.days;
+        const daysB = b.days === null ? 99999 : b.days;
+        if (daysA !== daysB) return daysA - daysB;
+        return String(a.name || '').localeCompare(String(b.name || ''));
+    });
+
+    return rows;
+}
+
+function upcomingDaysLabel(row) {
+    if (row.days === null) return '<span style="color: var(--text3);">—</span>';
+    if (row.days < 0) return `<span style="color: var(--red); font-weight: 700;">Venció ${Math.abs(row.days)}d</span>`;
+    if (row.days === 0) return '<span style="color: var(--amber); font-weight: 700;">Hoy</span>';
+    const color = row.days <= 4 ? 'var(--amber)' : 'var(--text2)';
+    return `<span style="color: ${color}; font-weight: 700;">En ${row.days}d</span>`;
+}
+
+function renderUpcomingModalPage(page = 1, limit = null) {
+    const tbody = document.getElementById('tbUpcomingAll');
+    if (!tbody) return;
+
+    const stateKey = 'upcomingAll';
+    if (!currentPaginationState[stateKey]) currentPaginationState[stateKey] = { page: 1, limit: UPCOMING_PER_PAGE };
+    const state = currentPaginationState[stateKey];
+    if (limit) state.limit = limit;
+
+    const term = normalizeSearchText(upcomingSearchTerm);
+    const filtered = term
+        ? upcomingAllCache.filter((row) => normalizeSearchText([row.name, row.dni, row.phone, row.plan].join(' ')).includes(term))
+        : upcomingAllCache;
+
+    const totalItems = filtered.length;
+    const totalPages = Math.max(1, Math.ceil(totalItems / state.limit));
+    state.page = Math.min(Math.max(1, Number(page) || 1), totalPages);
+
+    const start = (state.page - 1) * state.limit;
+    const rows = filtered.slice(start, start + state.limit);
+
+    const summary = document.getElementById('upcomingSummary');
+    if (summary) {
+        const countByState = (name) => filtered.filter((row) => row.state === name).length;
+        const sinFecha = countByState('Sin fecha');
+        summary.textContent = `${totalItems} cliente(s) · ${countByState('Vencido')} vencidos · ${countByState('Por vencer')} por vencer · ${countByState('Pagado')} pagados · ${countByState('Suspendido')} suspendidos${sinFecha ? ` · ${sinFecha} sin fecha` : ''}`;
+    }
+
+    if (!rows.length) {
+        tbody.innerHTML = `<tr><td colspan="7" class="empty">${term ? `Sin resultados para «${String(upcomingSearchTerm).trim()}»` : 'No hay clientes registrados'}</td></tr>`;
+    } else {
+        tbody.innerHTML = rows.map((row) => {
+            const lastPayLabel = row.lastPaymentYmd
+                ? `${formatearFechaCorta(row.lastPaymentYmd)} <span style="color: var(--text3);">· hace ${Math.max(0, getDiffInDays(getTodayInLimaYmd(), row.lastPaymentYmd))}d</span>`
+                : '<span style="color: var(--red);">Nunca</span>';
+            const canSend = !row.suspended && row.phone;
+
+            return `
+                <tr>
+                    <td>
+                        <b class="cl-name-link" onclick="openClientHistory(${row.id})" title="Ver historial de pagos y deuda">${row.name || 'Cliente'}</b>
+                        <div class="cl-sub">${row.dni || 'Sin DNI'} · ${row.phone || 'Sin celular'}</div>
+                    </td>
+                    <td><span class="pill" style="background: ${row.planColor}18; color: ${row.planColor}; border: 1px solid ${row.planColor}30;">${row.plan}</span></td>
+                    <td style="white-space: nowrap;">${row.dueYmd ? formatearFechaSoloDia(row.dueYmd) : '—'}</td>
+                    <td style="white-space: nowrap;">${upcomingDaysLabel(row)}</td>
+                    <td style="white-space: nowrap;">${lastPayLabel}</td>
+                    <td><span class="pill ${UPCOMING_STATE_STYLES[row.state] || 'p-gr'}">${row.state}</span></td>
+                    <td style="text-align: center;">
+                        <button class="ib" title="${canSend ? 'Enviar recordatorio' : 'Cliente suspendido'}" onclick="sendWhatsApp(${row.id})" ${canSend ? '' : 'disabled style="opacity:.45;cursor:not-allowed;"'}>${getWhatsAppIconSvg(14)}</button>
+                    </td>
+                </tr>
+            `;
+        }).join('');
+    }
+
+    if (typeof lucide !== 'undefined') lucide.createIcons();
+
+    const pager = document.getElementById('upcomingPagination');
+    if (!pager) return;
+
+    if (totalItems <= state.limit) {
+        pager.innerHTML = '';
+        return;
+    }
+
+    renderPagination('upcomingPagination', {
+        key: stateKey,
+        currentPage: state.page,
+        totalPages,
+        totalItems,
+        limit: state.limit,
+        onPageChange: (p, l) => renderUpcomingModalPage(p, l)
+    });
+}
+
+window.openUpcomingDueModal = async () => {
+    const tbody = document.getElementById('tbUpcomingAll');
+    const subtitle = document.getElementById('upcomingSubtitle');
+    if (!tbody) return;
+
+    upcomingSearchTerm = '';
+    const searchInput = document.getElementById('upcomingSearch');
+    if (searchInput) searchInput.value = '';
+
+    if (subtitle) subtitle.textContent = 'Cargando clientes...';
+    tbody.innerHTML = '<tr><td colspan="7" class="empty">Cargando clientes...</td></tr>';
+    openMo('moUpcoming');
+
+    try {
+        const [clients, payments] = await Promise.all([
+            ClientService.getAllForStats(),
+            PaymentService.getAllForStats().catch(() => [])
+        ]);
+
+        upcomingAllCache = buildUpcomingRows(clients, payments);
+        currentPaginationState['upcomingAll'] = { page: 1, limit: UPCOMING_PER_PAGE };
+
+        if (subtitle) {
+            subtitle.textContent = `${upcomingAllCache.length} clientes · días de pago y estado de cobranza`;
+        }
+
+        if (searchInput && !searchInput.dataset.bound) {
+            searchInput.oninput = () => {
+                upcomingSearchTerm = searchInput.value || '';
+                renderUpcomingModalPage(1);
+            };
+            searchInput.dataset.bound = 'true';
+        }
+
+        renderUpcomingModalPage(1);
+    } catch (error) {
+        console.error('Error abriendo próximos vencimientos:', error);
+        tbody.innerHTML = '<tr><td colspan="7" class="empty">No se pudo cargar la lista de clientes</td></tr>';
+        notificar('Error', error.message || 'No se pudo cargar la lista de clientes', 'error');
+    }
+};
+
+// ==================== HISTORIAL DEL CLIENTE (FICHA DE COBRANZA) ====================
+// Reconstruye el libro de ciclos mensuales del cliente a partir de su fecha de
+// instalacion: que meses pago, cuales quedaron impagos, cuanto debe realmente y
+// con que comprobantes. Se abre al hacer click sobre el cliente.
+
+window.pendingPayClientId = null;
+let currentHistoryClientId = null;
+
+const MAX_LEDGER_CYCLES = 36;
+
+function getCycleStartYmd(year, month, day) {
+    const safeYear = Number(year);
+    const safeMonth = Number(month);
+    const lastDay = new Date(safeYear, safeMonth, 0).getDate();
+    const safeDay = Math.min(Math.max(Number(day) || 1, 1), lastDay);
+    return `${safeYear}-${String(safeMonth).padStart(2, '0')}-${String(safeDay).padStart(2, '0')}`;
+}
+
+function shiftCycleMonth(year, month, offset) {
+    const total = (Number(month) - 1) + Number(offset || 0);
+    return {
+        year: Number(year) + Math.floor(total / 12),
+        month: ((total % 12) + 12) % 12 + 1
+    };
+}
+
+function formatCycleLabel(year, month) {
+    return `${MONTHS_ES_FULL[Number(month) - 1] || ''} ${year}`.trim();
+}
+
+function buildClientLedger(client, payments = []) {
+    if (!client) return null;
+
+    const todayYmd = getTodayInLimaYmd();
+    const today = parseDateValue(todayYmd);
+    if (!today) return null;
+
+    const monthly = Number(client.monthly_amount || 0);
+    const installYmd = normalizeToYmdFront(client.installation_date);
+    const dueYmd = normalizeToYmdFront(client.due_date);
+    const anchorYmd = installYmd || dueYmd;
+    if (!anchorYmd) return null;
+
+    const anchorDate = parseDateValue(anchorYmd);
+    if (!anchorDate) return null;
+    const cycleDay = anchorDate.getDate();
+
+    const sortedPayments = [...payments].sort((a, b) =>
+        String(a.payment_date || '').localeCompare(String(b.payment_date || ''))
+    );
+
+    // Cada pago se imputa al ciclo en el que fue registrado (misma regla del backend)
+    const paidByCycle = new Map();
+    sortedPayments.forEach((payment) => {
+        const payYmd = normalizeToYmdFront(payment.payment_date);
+        if (!payYmd) return;
+
+        const cycle = calculateBillingCycleFront(payYmd, anchorYmd);
+        if (!cycle) return;
+
+        const entry = paidByCycle.get(cycle.cycleKey) || { amount: 0, count: 0, firstPaymentYmd: payYmd };
+        entry.amount += Number(payment.amount || 0);
+        entry.count += 1;
+        if (payYmd < entry.firstPaymentYmd) entry.firstPaymentYmd = payYmd;
+        paidByCycle.set(cycle.cycleKey, entry);
+    });
+
+    // Ciclo vigente: el que contiene la fecha de hoy segun el dia de instalacion
+    const currentStartDate = parseDateValue(getCycleStartYmd(today.getFullYear(), today.getMonth() + 1, cycleDay));
+    let current = { year: currentStartDate.getFullYear(), month: currentStartDate.getMonth() + 1 };
+    if (currentStartDate > today) {
+        current = shiftCycleMonth(current.year, current.month, -1);
+    }
+
+    // Desde que ciclo auditar: se arranca en el primer pago registrado (o en la
+    // instalacion si nunca pago) para no inventar deuda anterior al uso del sistema.
+    const firstPaymentYmd = sortedPayments.length ? normalizeToYmdFront(sortedPayments[0].payment_date) : null;
+    const startSourceYmd = sortedPayments.length
+        ? (firstPaymentYmd || dueYmd || installYmd)
+        : (installYmd || dueYmd);
+    const startSourceDate = parseDateValue(startSourceYmd);
+    if (!startSourceDate) return null;
+
+    let start = { year: startSourceDate.getFullYear(), month: startSourceDate.getMonth() + 1 };
+    const spanMonths = (current.year - start.year) * 12 + (current.month - start.month);
+
+    if (spanMonths < 0) {
+        start = { ...current };
+    } else if (spanMonths > MAX_LEDGER_CYCLES - 1) {
+        start = shiftCycleMonth(current.year, current.month, -(MAX_LEDGER_CYCLES - 1));
+    }
+
+    const cycles = [];
+    let cursor = { ...start };
+    let guard = 0;
+
+    while (guard < MAX_LEDGER_CYCLES + 12) {
+        guard += 1;
+
+        const startYmd = getCycleStartYmd(cursor.year, cursor.month, cycleDay);
+        const next = shiftCycleMonth(cursor.year, cursor.month, 1);
+        const endYmd = getCycleStartYmd(next.year, next.month, cycleDay);
+        const key = `${cursor.year}-${String(cursor.month).padStart(2, '0')}`;
+
+        const paid = paidByCycle.get(key) || null;
+        const paidAmount = paid ? Number(paid.amount.toFixed(2)) : 0;
+        const isCurrent = cursor.year === current.year && cursor.month === current.month;
+        const isDue = endYmd <= todayYmd;
+
+        let status;
+        if (!paid) {
+            status = isDue ? 'vencido' : 'pendiente';
+        } else if (monthly > 0 && paidAmount + 0.009 < monthly) {
+            status = 'parcial';
+        } else {
+            status = 'pagado';
+        }
+
+        const debt = (isDue && status !== 'pagado')
+            ? Math.max(0, Number((monthly - paidAmount).toFixed(2)))
+            : 0;
+
+        cycles.push({
+            key,
+            year: cursor.year,
+            month: cursor.month,
+            startYmd,
+            endYmd,
+            paidAmount,
+            paymentCount: paid ? paid.count : 0,
+            firstPaymentYmd: paid ? paid.firstPaymentYmd : null,
+            isCurrent,
+            isDue,
+            status,
+            debt
+        });
+
+        if (isCurrent) break;
+        cursor = next;
+    }
+
+    const overdueCycles = cycles.filter((cycle) => cycle.debt > 0);
+    const pendingCycles = cycles.filter((cycle) => cycle.status === 'pendiente' || (cycle.status === 'parcial' && !cycle.isDue));
+    const paidCycles = cycles.filter((cycle) => cycle.paymentCount > 0);
+    const oldestOverdue = overdueCycles[0] || null;
+    const lastPayment = sortedPayments.length ? sortedPayments[sortedPayments.length - 1] : null;
+    const lastPaymentYmd = lastPayment ? normalizeToYmdFront(lastPayment.payment_date) : null;
+
+    const onTimeCycles = paidCycles.filter((cycle) => cycle.firstPaymentYmd && cycle.firstPaymentYmd <= cycle.endYmd).length;
+    const lateDelays = paidCycles
+        .filter((cycle) => cycle.firstPaymentYmd && cycle.firstPaymentYmd > cycle.endYmd)
+        .map((cycle) => getDiffInDays(cycle.firstPaymentYmd, cycle.endYmd));
+    const avgDelayDays = lateDelays.length
+        ? Math.round(lateDelays.reduce((sum, value) => sum + value, 0) / lateDelays.length)
+        : 0;
+
+    const currentCycle = cycles.find((cycle) => cycle.isCurrent) || null;
+
+    return {
+        anchorYmd,
+        cycleDay,
+        monthly,
+        cycles,
+        overdueCycles,
+        pendingCycles,
+        paidCycles,
+        oldestOverdue,
+        totalDebt: Number(overdueCycles.reduce((sum, cycle) => sum + cycle.debt, 0).toFixed(2)),
+        pendingAmount: Number(pendingCycles.reduce((sum, cycle) => sum + Math.max(0, monthly - cycle.paidAmount), 0).toFixed(2)),
+        totalPaid: Number(sortedPayments.reduce((sum, payment) => sum + Number(payment.amount || 0), 0).toFixed(2)),
+        nextDueYmd: currentCycle ? currentCycle.endYmd : dueYmd,
+        lastPayment,
+        lastPaymentYmd,
+        daysOverdue: oldestOverdue ? Math.max(0, getDiffInDays(todayYmd, oldestOverdue.endYmd)) : 0,
+        daysSinceLastPayment: lastPaymentYmd ? Math.max(0, getDiffInDays(todayYmd, lastPaymentYmd)) : null,
+        onTimeCycles,
+        avgDelayDays,
+        truncated: spanMonths > MAX_LEDGER_CYCLES - 1
+    };
+}
+
+async function fetchClientPayments(clientId) {
+    const all = [];
+    let page = 1;
+
+    while (page <= 10) {
+        const result = await PaymentService.getAll({ clientId, page, limit: 100 });
+        const rows = Array.isArray(result?.data) ? result.data : [];
+        all.push(...rows);
+
+        const totalPages = Number(result?.totalPages || 1);
+        if (!rows.length || page >= totalPages) break;
+        page += 1;
+    }
+
+    return all;
+}
+
+function histRow(label, value) {
+    return `<div class="hist-row"><span class="hist-row-lbl">${label}</span><span class="hist-row-val">${value || '—'}</span></div>`;
+}
+
+function renderClientHistory(client, payments, plan, ledgerInput = null) {
+    const ledger = ledgerInput || buildClientLedger(client, payments);
+    const isSuspended = String(client.status || '').toLowerCase() === 'suspendido';
+    const planColor = (plan && plan.color) || client.plan_color || 'var(--green)';
+
+    const statusBadge = isSuspended
+        ? '<span class="status-pill suspendido"><span class="status-dot"></span>SUSPENDIDO</span>'
+        : ((ledger && ledger.totalDebt > 0)
+            ? '<span class="status-pill vencido"><span class="status-dot"></span>VENCIDO</span>'
+            : '<span class="status-pill pagado"><span class="status-dot"></span>AL DÍA</span>');
+
+    const serviceRows = [
+        histRow('Estado', statusBadge),
+        histRow('Próximo vencimiento', formatearFechaSoloDia(ledger ? ledger.nextDueYmd : client.due_date)),
+        histRow('Día de pago', client.payment_day ? `Día ${client.payment_day}` : '—'),
+        histRow('Mensualidad', `S/ ${Number(client.monthly_amount || 0).toFixed(2)}`),
+        histRow('Plan', `<span class="pill" style="background: ${planColor}20; color: ${planColor};">${(plan && plan.name) || client.plan_name || 'Sin plan'}</span>`)
+    ].join('');
+
+    const clientRows = [
+        histRow('DNI / RUC', client.dni),
+        histRow('Celular', client.phone),
+        histRow('Dirección', client.address),
+        histRow('Fecha de instalación', formatearFechaSoloDia(client.installation_date)),
+        histRow('Tipo de instalación', client.installation_type)
+    ].join('');
+
+    const technicalRows = [
+        histRow('Red WiFi', client.wifi_name),
+        histRow('Clave WiFi', client.wifi_pass),
+        histRow('Usuario de red', client.network_user),
+        histRow('Clave de red', client.network_pass)
+    ].join('');
+
+    const suspensionBlock = isSuspended
+        ? `
+            <div class="hist-sec">
+                <div class="hist-sec-title">Suspensión</div>
+                ${histRow('Desde', formatearFechaSoloDia(client.suspended_at))}
+                ${histRow('Hasta', client.suspended_until ? formatearFechaSoloDia(client.suspended_until) : 'Hasta reactivar')}
+                ${histRow('Motivo', client.suspension_reason || 'No registrado')}
+            </div>`
+        : '';
+
+    const planFeatures = plan && plan.features
+        ? `<div class="hist-sec">
+                <div class="hist-sec-title">Características del plan</div>
+                <div class="hist-features">${String(plan.features).split(',').map((item) => `<span>${item.trim()}</span>`).join('')}</div>
+           </div>`
+        : '';
+
+    if (!ledger) {
+        return `${planFeatures}
+            <div class="empty">El cliente no tiene fecha de instalación ni vencimiento para reconstruir sus ciclos de facturación.</div>`;
+    }
+
+    // KPIs
+    const kpis = `
+        <div class="hist-kpis">
+            <div class="hist-kpi">
+                <span class="hist-kpi-lbl">Meses impagos</span>
+                <strong class="hist-kpi-val" style="color: ${ledger.overdueCycles.length ? 'var(--red)' : 'var(--green)'};">${ledger.overdueCycles.length}</strong>
+                <span class="hist-kpi-sub">de ${ledger.cycles.length} ciclos revisados${ledger.truncated ? ' (últimos 36)' : ''}</span>
+            </div>
+            <div class="hist-kpi">
+                <span class="hist-kpi-lbl">Deuda vencida</span>
+                <strong class="hist-kpi-val" style="color: ${ledger.totalDebt > 0 ? 'var(--red)' : 'var(--green)'};">S/ ${ledger.totalDebt.toFixed(2)}</strong>
+                <span class="hist-kpi-sub">${ledger.pendingAmount > 0 ? `+ S/ ${ledger.pendingAmount.toFixed(2)} del ciclo actual` : 'Sin cargos por vencer'}</span>
+            </div>
+            <div class="hist-kpi">
+                <span class="hist-kpi-lbl">Total pagado</span>
+                <strong class="hist-kpi-val" style="color: var(--green);">S/ ${ledger.totalPaid.toFixed(2)}</strong>
+                <span class="hist-kpi-sub">${payments.length} comprobante${payments.length === 1 ? '' : 's'}</span>
+            </div>
+            <div class="hist-kpi">
+                <span class="hist-kpi-lbl">Atraso actual</span>
+                <strong class="hist-kpi-val" style="color: ${ledger.daysOverdue > 0 ? 'var(--amber)' : 'var(--green)'};">${ledger.daysOverdue > 0 ? `${ledger.daysOverdue} días` : '—'}</strong>
+                <span class="hist-kpi-sub">${ledger.oldestOverdue ? `desde ${formatearFechaCorta(ledger.oldestOverdue.endYmd)}` : 'Al día'}</span>
+            </div>
+            <div class="hist-kpi">
+                <span class="hist-kpi-lbl">Último pago</span>
+                <strong class="hist-kpi-val" style="font-size: .95rem;">${ledger.lastPaymentYmd ? formatearFechaCorta(ledger.lastPaymentYmd) : 'Sin pagos'}</strong>
+                <span class="hist-kpi-sub">${ledger.daysSinceLastPayment === null ? 'Nunca pagó' : `hace ${ledger.daysSinceLastPayment} días`}</span>
+            </div>
+            <div class="hist-kpi">
+                <span class="hist-kpi-lbl">Puntualidad</span>
+                <strong class="hist-kpi-val" style="font-size: .95rem;">${ledger.paidCycles.length ? `${ledger.onTimeCycles}/${ledger.paidCycles.length} a tiempo` : '—'}</strong>
+                <span class="hist-kpi-sub">${ledger.avgDelayDays > 0 ? `Se atrasa ${ledger.avgDelayDays} días en promedio` : 'Paga dentro del plazo'}</span>
+            </div>
+        </div>`;
+
+    // Libro de ciclos
+    const cycleChips = ledger.cycles.map((cycle) => {
+        const cls = cycle.status === 'pagado'
+            ? 'paid'
+            : (cycle.status === 'parcial' ? 'partial' : (cycle.isDue ? 'late' : 'current'));
+
+        const statusText = cycle.status === 'pagado'
+            ? 'Pagado'
+            : (cycle.status === 'parcial'
+                ? `Parcial S/ ${cycle.paidAmount.toFixed(2)}`
+                : (cycle.isDue ? 'No pagado' : 'Aún no vence'));
+
+        const amountText = cycle.debt > 0
+            ? `Debe S/ ${cycle.debt.toFixed(2)}`
+            : (cycle.paidAmount > 0 ? `Pagó S/ ${cycle.paidAmount.toFixed(2)}` : `S/ ${ledger.monthly.toFixed(2)}`);
+
+        return `
+            <div class="hist-cyc ${cls}">
+                <div class="hist-cyc-m">${formatCycleLabel(cycle.year, cycle.month)}${cycle.isCurrent ? ' <small>· actual</small>' : ''}</div>
+                <div class="hist-cyc-r">${formatearFechaCorta(cycle.startYmd)} → ${formatearFechaCorta(cycle.endYmd)}</div>
+                <div class="hist-cyc-s">${statusText}</div>
+                <div class="hist-cyc-a">${amountText}</div>
+            </div>
+        `;
+    }).join('');
+
+    // El historial de pagos se dibuja con renderHistoryPaymentsPage (paginado)
+
+    return `
+        <div class="hist-wrap">
+            <div class="hist-col">
+                <div class="hist-sec">
+                    <div class="hist-sec-title">Estado de cobranza</div>
+                    ${serviceRows}
+                </div>
+                <div class="hist-sec">
+                    <div class="hist-sec-title">Datos del cliente</div>
+                    ${clientRows}
+                </div>
+                <div class="hist-sec">
+                    <div class="hist-sec-title">Datos técnicos</div>
+                    ${technicalRows}
+                </div>
+                ${suspensionBlock}
+                ${planFeatures}
+            </div>
+            <div class="hist-col">
+                ${kpis}
+                <div class="hist-sec">
+                    <div class="hist-sec-title">Meses facturados (ciclo del día ${ledger.cycleDay})</div>
+                    <div class="hist-cycles">${cycleChips}</div>
+                </div>
+                <div class="hist-sec" style="padding: 0;">
+                    <div class="hist-sec-title" style="padding: 1rem 1.1rem 0 1.1rem;">Historial de pagos</div>
+                    <div class="tw-wrap">
+                        <table class="table-advanced" style="font-size: .8rem;">
+                            <thead>
+                                <tr>
+                                    <th>FECHA</th>
+                                    <th>CICLO</th>
+                                    <th>MONTO</th>
+                                    <th>MÉTODO</th>
+                                    <th>COMPROBANTE</th>
+                                    <th></th>
+                                </tr>
+                            </thead>
+                            <tbody id="histPaymentsBody"></tbody>
+                        </table>
+                    </div>
+                    <div class="hist-pager" id="histPagination"></div>
+                </div>
+            </div>
+        </div>`;
+}
+
+let historyPaymentsCache = [];
+let historyPaymentsAnchorYmd = null;
+const HISTORY_PAYMENTS_PER_PAGE = 8;
+
+function historyPaymentRowHtml(payment) {
+    const receiptNumber = payment.receipt_number || `B-${String(payment.id).padStart(4, '0')}`;
+    const payYmd = normalizeToYmdFront(payment.payment_date);
+    const payCycle = payYmd && historyPaymentsAnchorYmd
+        ? calculateBillingCycleFront(payYmd, historyPaymentsAnchorYmd)
+        : null;
+    const cycleLabel = payCycle ? formatCycleLabel(payCycle.cycleYear, payCycle.cycleMonth) : '—';
+
+    return `
+        <tr>
+            <td style="white-space: nowrap;">${formatearFechaConHora(payment.payment_date)}</td>
+            <td><span class="pill p-b">${cycleLabel}</span></td>
+            <td style="color: var(--green); font-weight: 800;">S/ ${Number(payment.amount || 0).toFixed(2)}</td>
+            <td><span class="pill p-gr">${payment.method || '—'}</span></td>
+            <td><span class="pill p-gr">${receiptNumber}</span></td>
+            <td style="text-align: center;">
+                <button class="ib" title="Ver boleta" onclick="openReportBoleta(${payment.id})"><i data-lucide="file-text" size="15"></i></button>
+            </td>
+        </tr>
+    `;
+}
+
+// Dibuja solo la pagina visible del historial de pagos del cliente
+function renderHistoryPaymentsPage(page = 1, limit = null) {
+    const tbody = document.getElementById('histPaymentsBody');
+    if (!tbody) return;
+
+    const stateKey = 'histPayments';
+    if (!currentPaginationState[stateKey]) currentPaginationState[stateKey] = { page: 1, limit: HISTORY_PAYMENTS_PER_PAGE };
+    const state = currentPaginationState[stateKey];
+    if (limit) state.limit = limit;
+
+    const totalItems = historyPaymentsCache.length;
+    const totalPages = Math.max(1, Math.ceil(totalItems / state.limit));
+    state.page = Math.min(Math.max(1, Number(page) || 1), totalPages);
+
+    const start = (state.page - 1) * state.limit;
+    const rows = historyPaymentsCache.slice(start, start + state.limit);
+
+    tbody.innerHTML = rows.length
+        ? rows.map(historyPaymentRowHtml).join('')
+        : '<tr><td colspan="6" class="empty">Este cliente no tiene pagos registrados</td></tr>';
+
+    if (typeof lucide !== 'undefined') lucide.createIcons();
+
+    const pager = document.getElementById('histPagination');
+    if (!pager) return;
+
+    if (totalItems <= state.limit) {
+        pager.innerHTML = '';
+        return;
+    }
+
+    renderPagination('histPagination', {
+        key: stateKey,
+        currentPage: state.page,
+        totalPages,
+        totalItems,
+        limit: state.limit,
+        onPageChange: (p, l) => renderHistoryPaymentsPage(p, l)
+    });
+}
+
+function bindHistoryFooter(clientId) {
+    const btnEdit = document.getElementById('btnHistEdit');
+    const btnWa = document.getElementById('btnHistWa');
+    const btnPay = document.getElementById('btnHistPay');
+
+    if (btnEdit) {
+        btnEdit.onclick = () => {
+            closeMo('moHist');
+            editClient(clientId);
+        };
+    }
+
+    if (btnWa) {
+        btnWa.onclick = () => sendWhatsApp(clientId);
+    }
+
+    if (btnPay) {
+        btnPay.onclick = () => goToRegisterPayment(clientId);
+    }
+}
+
+window.openClientHistory = async (id) => {
+    const body = document.getElementById('histBody');
+    const title = document.getElementById('histTitle');
+    const subtitle = document.getElementById('histSubtitle');
+    if (!body) return;
+
+    if (title) title.textContent = 'Historial del cliente';
+    if (subtitle) subtitle.textContent = 'Cargando datos del cliente...';
+    body.innerHTML = '<div class="empty">Cargando historial del cliente...</div>';
+    openMo('moHist');
+
+    try {
+        const client = await ClientService.getById(id);
+        if (!client) throw new Error('Cliente no encontrado');
+
+        const [payments, plans] = await Promise.all([
+            fetchClientPayments(id),
+            PlanService.getAllForStats().catch(() => [])
+        ]);
+
+        const planList = Array.isArray(plans) ? plans : [];
+        const plan = planList.find((item) => String(item.id) === String(client.plan_id)) || null;
+
+        if (title) title.textContent = client.name || 'Cliente';
+        if (subtitle) {
+            subtitle.textContent = [client.dni || 'Sin DNI', client.phone || 'Sin celular', client.address || 'Sin dirección'].join(' · ');
+        }
+
+        const ledger = buildClientLedger(client, payments);
+        currentHistoryClientId = client.id;
+        historyPaymentsAnchorYmd = ledger ? ledger.anchorYmd : null;
+        historyPaymentsCache = [...payments].sort((a, b) =>
+            String(b.payment_date || '').localeCompare(String(a.payment_date || ''))
+        );
+        currentPaginationState['histPayments'] = { page: 1, limit: HISTORY_PAYMENTS_PER_PAGE };
+
+        body.innerHTML = renderClientHistory(client, payments, plan, ledger);
+        renderHistoryPaymentsPage(1);
+        bindHistoryFooter(client.id);
+        lucide.createIcons();
+    } catch (error) {
+        console.error('Error abriendo historial del cliente:', error);
+        body.innerHTML = '<div class="empty">No se pudo cargar el historial del cliente</div>';
+        notificar('Error', error.message || 'No se pudo cargar el historial del cliente', 'error');
+    }
+};
+
+window.goToRegisterPayment = (clientId) => {
+    window.pendingPayClientId = clientId;
+    closeMo('moHist');
+    if (typeof window.showPage === 'function') window.showPage('pagos');
+};
+
 async function renderStats() {
     try {
-        const clients = await ClientService.getAllForStats();
-        // Intentar obtener pagos, si falla ignorar
-        let payments = [];
-        try { payments = await PaymentService.getAllForStats(); } catch(e) {}
-        
-        document.getElementById('sT').textContent = clients.length;
-        const pagados = clients.filter(c => c.status === 'pagado').length;
-        document.getElementById('sP').textContent = pagados;
-        
-        // Calcular porcentaje para el círculo
-        const pct = clients.length ? Math.round((pagados / clients.length) * 100) : 0;
+        const [clients, payments] = await Promise.all([
+            ClientService.getAllForStats(),
+            PaymentService.getAllForStats().catch(() => [])
+        ]);
+
+        const todayYmd = getTodayInLimaYmd();
+        const currentMonth = todayYmd.slice(0, 7); // YYYY-MM
+
+        // Días hasta el vencimiento: negativo = ya venció, null = sin fecha registrada
+        const daysToDue = (client) => {
+            if (!normalizeToMidday(client.due_date)) return null;
+            return getDiffInDays(client.due_date, todayYmd);
+        };
+
+        // Los indicadores de cobranza se calculan desde due_date y los pagos reales, no
+        // desde clients.status (que queda fijo en 'pagado' después del primer pago).
+        const activos = clients.filter((c) => String(c.status || '').toLowerCase() !== 'suspendido');
+        const vencidos = activos.filter((c) => { const d = daysToDue(c); return d !== null && d < 0; });
+        const porVencer = activos.filter((c) => { const d = daysToDue(c); return d !== null && d >= 0 && d <= 4; });
+
+        // Clientes con al menos un pago registrado en el mes en curso
+        const pagadosEsteMes = new Set(
+            payments
+                .filter((p) => String(p.payment_date || '').slice(0, 7) === currentMonth)
+                .map((p) => String(p.client_id))
+        ).size;
+
+        const setKpi = (id, value) => {
+            const el = document.getElementById(id);
+            if (el) el.textContent = value;
+        };
+
+        setKpi('sT', clients.length);
+        setKpi('sP', pagadosEsteMes);
+        setKpi('sPe', porVencer.length);
+        setKpi('sV', vencidos.length);
+
+        // Calcular porcentaje para el círculo: clientes activos sin deuda vencida
+        const alDia = activos.length - vencidos.length;
+        const pct = clients.length ? Math.round((alDia / clients.length) * 100) : 0;
         const pctText = document.getElementById('circPct');
         if (pctText) pctText.textContent = pct + '%';
         
@@ -1924,7 +2912,7 @@ async function renderClients(targetId = 'tbClFull', page = 1) {
                 <tr>
                     <td style="text-align: center; color: var(--text3); font-size: 0.75rem;">${globalIndex}</td>
                     <td>
-                        <div class="cl-cell">
+                        <div class="cl-cell cl-cell-link" onclick="openClientHistory(${c.id})" title="Ver historial de pagos, deuda y datos del plan">
                             <div class="cl-av" style="background: ${planColor}20; color: ${planColor}; border-color: ${planColor}40;">${firstLetter}</div>
                             <div class="cl-info">
                                 <div class="cl-name">${c.name}</div>
@@ -1961,6 +2949,7 @@ async function renderClients(targetId = 'tbClFull', page = 1) {
                     <td>
                         <div class="act-btns">
                             <button class="act-btn wa" onclick="sendWhatsApp(${c.id})" title="${canSendReminder ? 'Enviar Recordatorio' : 'Servicio suspendido'}" ${canSendReminder ? '' : 'disabled style="opacity:.45;cursor:not-allowed;"'}>${getWhatsAppIconSvg(14)}</button>
+                            <button class="act-btn hist" onclick="openClientHistory(${c.id})" title="Ver historial"><i data-lucide="history" size="14"></i></button>
                             <button class="act-btn edit" onclick="editClient(${c.id})" title="Editar"><i data-lucide="edit-3" size="14"></i></button>
                             <button class="act-btn del" onclick="deleteClient(${c.id})" title="Eliminar"><i data-lucide="trash-2" size="14"></i></button>
                         </div>
@@ -2005,6 +2994,12 @@ async function applyGlobalSearchToActivePage() {
         if (reportsPage && reportsPage.classList.contains('active') && typeof renderReports === 'function') {
             resetPagination('reports');
             await renderReports();
+        }
+
+        const morosidadPage = document.getElementById('page-morosidad');
+        if (morosidadPage && morosidadPage.classList.contains('active') && typeof renderDebtorsStats === 'function') {
+            resetPagination('debtors');
+            await renderDebtorsStats(false);
         }
     } catch (error) {
         console.error('Error aplicando búsqueda global:', error);

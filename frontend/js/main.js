@@ -116,6 +116,9 @@ window.showPage = function(pageId) {
                     if (typeof window.renderReports === 'function') window.renderReports();
                     if (typeof window.renderReportCalendar === 'function') window.renderReportCalendar();
                     break;
+                case 'morosidad':
+                    if (typeof window.renderDebtorsStats === 'function') window.renderDebtorsStats();
+                    break;
                 case 'notificaciones':
                     if (typeof window.renderNotifications === 'function') window.renderNotifications();
                     break;
@@ -143,6 +146,23 @@ document.addEventListener('DOMContentLoaded', () => {
         card.addEventListener('click', () => {
             const statusFilter = card.dataset.clientFilter || 'todos';
 
+            // "Por vencer" son clientes que todavia tienen tiempo: se listan en un modal
+            // con sus dias de pago y su estado, no en la pagina de morosos.
+            if (statusFilter === 'pendiente') {
+                if (typeof window.openUpcomingDueModal === 'function') {
+                    window.openUpcomingDueModal();
+                }
+                return;
+            }
+
+            // Los servicios vencidos si viven en la pagina de morosos
+            if (statusFilter === 'vencido') {
+                if (typeof window.showPage === 'function') {
+                    window.showPage('morosidad');
+                }
+                return;
+            }
+
             const clientStatuses = new Set(['todos', 'activo', 'suspendido']);
             if (!clientStatuses.has(statusFilter)) {
                 if (typeof window.showPage === 'function') {
@@ -167,7 +187,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const dashboardNavCards = document.querySelectorAll('.dash-nav-card[data-nav-page]');
     dashboardNavCards.forEach((card) => {
-        card.addEventListener('click', () => {
+        card.addEventListener('click', (event) => {
+            // Si el clic nace de un control interno (botones, enlaces, nombres de cliente)
+            // se respeta esa acción y no se navega desde la tarjeta.
+            if (event.target.closest('button, a, input, select, .cl-name-link')) return;
+
             const targetPage = card.dataset.navPage;
             if (!targetPage || typeof window.showPage !== 'function') return;
             window.showPage(targetPage);

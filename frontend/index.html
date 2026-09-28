@@ -81,8 +81,8 @@
     </div>
     <div class="nb-grp">
       <div class="nb-lbl">Operaciones</div>
-      <div class="ni" data-page="pagos" onclick="showPage('pagos')"><span class="ic"><i data-lucide="credit-card" size="18"></i></span><span>Registrar Pago</span></div>
-      <div class="ni" data-page="reportes" onclick="showPage('reportes')"><span class="ic"><i data-lucide="bar-chart-3" size="18"></i></span><span>Reportes</span></div>
+      <div class="ni" data-page="pagos" onclick="showPage('pagos')"><span class="ic"><i data-lucide="credit-card" size="18"></i></span><span>Registrar Pago</span></div>            <div class="ni" data-page="reportes" onclick="showPage('reportes')"><span class="ic"><i data-lucide="bar-chart-3" size="18"></i></span><span>Reportes</span></div>
+            <div class="ni" data-page="morosidad" onclick="showPage('morosidad')"><span class="ic"><i data-lucide="hand-coins" size="18"></i></span><span>Morosidad</span></div>
             <div class="ni" data-page="notificaciones" onclick="showPage('notificaciones')"><span class="ic"><i data-lucide="bell-ring" size="18"></i></span><span>Notificaciones</span></div>
     </div>
     <div class="nb-grp">
@@ -125,16 +125,16 @@
                 <div class="stats-row">
                     <div class="sc g dash-link" data-client-filter="todos" title="Ver todos los clientes"><div class="sc-glow"></div><div class="sc-top"><div class="sc-ic"><i data-lucide="users" size="18"></i></div><span class="pill p-g">Total</span></div><div class="sc-val" id="sT">0</div><div class="sc-lbl">Clientes Registrados</div><div class="sc-d u"><i data-lucide="trending-up" size="12"></i> En el sistema</div></div>
                     <div class="sc b dash-link" data-client-filter="pagado" title="Ver clientes al día"><div class="sc-glow"></div><div class="sc-top"><div class="sc-ic"><i data-lucide="check-circle" size="18"></i></div><span class="pill p-b">Al día</span></div><div class="sc-val" id="sP">0</div><div class="sc-lbl">Pagados este mes</div><div class="sc-d u"><i data-lucide="activity" size="12"></i> Con servicio activo</div></div>
-                    <div class="sc a dash-link" data-client-filter="pendiente" title="Ver clientes pendientes"><div class="sc-glow"></div><div class="sc-top"><div class="sc-ic"><i data-lucide="alert-triangle" size="18"></i></div><span class="pill p-a">Urgente</span></div><div class="sc-val" id="sPe">0</div><div class="sc-lbl">Por vencer (4 días)</div><div class="sc-d w"><i data-lucide="clock" size="12"></i> Requieren aviso</div></div>
-                    <div class="sc r dash-link" data-client-filter="vencido" title="Ver clientes vencidos"><div class="sc-glow"></div><div class="sc-top"><div class="sc-ic"><i data-lucide="alert-circle" size="18"></i></div><span class="pill p-r">Crítico</span></div><div class="sc-val" id="sV">0</div><div class="sc-lbl">Servicios Vencidos</div><div class="sc-d d"><i data-lucide="slash" size="12"></i> Acción inmediata</div></div>
+                    <div class="sc a dash-link" data-client-filter="pendiente" title="Ver clientes por vencer (aún tienen tiempo)"><div class="sc-glow"></div><div class="sc-top"><div class="sc-ic"><i data-lucide="alert-triangle" size="18"></i></div><span class="pill p-a">Urgente</span></div><div class="sc-val" id="sPe">0</div><div class="sc-lbl">Por vencer (4 días)</div><div class="sc-d w"><i data-lucide="clock" size="12"></i> Requieren aviso</div></div>
+                    <div class="sc r dash-link" data-client-filter="vencido" title="Ver morosos y deudas (servicios vencidos)"><div class="sc-glow"></div><div class="sc-top"><div class="sc-ic"><i data-lucide="alert-circle" size="18"></i></div><span class="pill p-r">Crítico</span></div><div class="sc-val" id="sV">0</div><div class="sc-lbl">Servicios Vencidos</div><div class="sc-d d"><i data-lucide="slash" size="12"></i> Acción inmediata</div></div>
         </div>
 
         <div class="dashboard-main-grid" style="display: grid; grid-template-columns: 1.5fr 1fr 1.2fr; gap: 1.2rem; margin-bottom: 1.2rem;">
             <!-- PRÓXIMOS VENCIMIENTOS -->
-            <div class="card">
+            <div class="card dash-nav-card" data-nav-page="morosidad" title="Ver morosos y deudas">
                 <div class="ch">
-                    <div><div class="ct">Próximos Vencimientos</div><div class="cs">Clientes que requieren atención</div></div>
-                    <button class="btn btn-wa" id="btnSendAll"><svg class="wa-svg-icon" viewBox="0 0 448 512" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M380.9 97.1C339-7.8 215.4-32.7 117.3 24.9C18.5 83-24.6 203.3 14.6 307.8L0 384l78.7-14.2c97.6 52 220.3 15.7 275.5-80.6c53.7-93.8 26.4-213.2-73.3-291.1zM224 345.6c-29.6 0-58.5-7.9-83.8-22.9l-6-3.6l-46.7 8.4l8.7-45.2l-3.9-6.2c-16.5-26.2-25.2-56.4-25.2-87.3c0-89.7 73-162.7 162.8-162.7c43.5 0 84.3 16.9 115.1 47.7s47.7 71.6 47.7 115.1c0 89.8-73.1 162.7-162.7 162.7zm89.4-121.9c-4.9-2.5-28.8-14.2-33.3-15.8c-4.5-1.7-7.8-2.5-11.1 2.5c-3.3 4.9-12.8 15.8-15.7 19.1c-2.9 3.3-5.8 3.7-10.7 1.2c-29.1-14.5-48.2-25.9-67.4-58.8c-5.1-8.8 5.1-8.2 14.5-27.3c1.6-3.3 .8-6.2-.4-8.7c-1.2-2.5-11.1-26.8-15.2-36.6c-4-9.7-8.1-8.4-11.1-8.6c-2.9-.1-6.2-.1-9.5-.1s-8.7 1.2-13.3 6.2s-17.4 17-17.4 41.4s17.8 48 20.3 51.3c2.5 3.3 34.9 53.3 84.6 74.7c31.4 13.6 43.7 14.8 59.4 12.4c9.6-1.4 28.8-11.8 32.8-23.2s4-21.2 2.8-23.2c-1.1-2-4.4-3.3-9.3-5.8z"/></svg> Enviar todos</button>
+                    <div><div class="ct">Próximos Vencimientos</div><div class="cs">Clientes que requieren atención · clic para ver morosos</div></div>
+                    <div style="display: flex; align-items: center; gap: .5rem;"><button class="btn btn-refresh" type="button" onclick="showPage('morosidad')"><i data-lucide="hand-coins" size="16"></i> Morosos</button><button class="btn btn-wa" id="btnSendAll"><svg class="wa-svg-icon" viewBox="0 0 448 512" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M380.9 97.1C339-7.8 215.4-32.7 117.3 24.9C18.5 83-24.6 203.3 14.6 307.8L0 384l78.7-14.2c97.6 52 220.3 15.7 275.5-80.6c53.7-93.8 26.4-213.2-73.3-291.1zM224 345.6c-29.6 0-58.5-7.9-83.8-22.9l-6-3.6l-46.7 8.4l8.7-45.2l-3.9-6.2c-16.5-26.2-25.2-56.4-25.2-87.3c0-89.7 73-162.7 162.8-162.7c43.5 0 84.3 16.9 115.1 47.7s47.7 71.6 47.7 115.1c0 89.8-73.1 162.7-162.7 162.7zm89.4-121.9c-4.9-2.5-28.8-14.2-33.3-15.8c-4.5-1.7-7.8-2.5-11.1 2.5c-3.3 4.9-12.8 15.8-15.7 19.1c-2.9 3.3-5.8 3.7-10.7 1.2c-29.1-14.5-48.2-25.9-67.4-58.8c-5.1-8.8 5.1-8.2 14.5-27.3c1.6-3.3 .8-6.2-.4-8.7c-1.2-2.5-11.1-26.8-15.2-36.6c-4-9.7-8.1-8.4-11.1-8.6c-2.9-.1-6.2-.1-9.5-.1s-8.7 1.2-13.3 6.2s-17.4 17-17.4 41.4s17.8 48 20.3 51.3c2.5 3.3 34.9 53.3 84.6 74.7c31.4 13.6 43.7 14.8 59.4 12.4c9.6-1.4 28.8-11.8 32.8-23.2s4-21.2 2.8-23.2c-1.1-2-4.4-3.3-9.3-5.8z"/></svg> Enviar</button></div>
                 </div>
                 <div class="tw-wrap">
                     <table style="font-size: 0.75rem;">
@@ -434,6 +434,41 @@
                       </div>
                   </div>
               </div>
+          </div>
+      </div>
+
+      <!-- MOROSIDAD PAGE -->
+      <div class="page" id="page-morosidad">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem; flex-wrap: wrap; gap: 1rem;">
+              <div>
+                  <h2 style="font-family: 'Space Grotesk', sans-serif;">Morosidad y Deudas</h2>
+                  <p class="cs">Clientes que no pagan, calculado con la fecha actual y su historial real de pagos<span id="debtorsFilterInfo"></span></p>
+              </div>
+              <button class="btn btn-refresh" type="button" onclick="renderDebtorsStats()"><i data-lucide="refresh-cw" size="16"></i> Actualizar</button>
+          </div>
+
+          <div class="report-kpis" id="debtorsKpis" style="margin-bottom: 1.2rem;"></div>
+
+          <div class="card" style="padding: 0; overflow: hidden; border-radius: 20px;">
+              <div class="tw-wrap">
+                  <table class="table-advanced" style="font-size: 0.85rem;">
+                      <thead>
+                          <tr>
+                              <th>CLIENTE</th>
+                              <th>PLAN</th>
+                              <th>VENCIÓ</th>
+                              <th>ATRASO</th>
+                              <th>ÚLTIMO PAGO</th>
+                              <th>DEUDA</th>
+                              <th>SEVERIDAD</th>
+                          </tr>
+                      </thead>
+                      <tbody id="tbDebtors">
+                          <tr><td colspan="7" class="empty">Cargando morosidad...</td></tr>
+                      </tbody>
+                  </table>
+              </div>
+              <div id="debtorsPagination" style="padding: 1rem; border-top: 1px solid var(--border);"></div>
           </div>
       </div>
 
@@ -782,6 +817,70 @@
                 </button>
             </div>
         </form>
+    </div>
+</div>
+
+<!-- PROXIMOS VENCIMIENTOS: TODOS LOS CLIENTES CON DIAS DE PAGO Y ESTADO -->
+<div class="mo" id="moUpcoming">
+    <div class="modal modal-client" style="max-width: 1000px;">
+        <div class="mh client-modal-head">
+            <div style="min-width: 0;">
+                <h2 style="font-size: 1.2rem; letter-spacing: -0.01em;">Próximos vencimientos</h2>
+                <div class="cs" id="upcomingSubtitle" style="margin-top: .2rem;">Días de pago y estado de cada cliente</div>
+            </div>
+            <button class="mc" onclick="closeMo('moUpcoming')">&times;</button>
+        </div>
+        <div class="mb client-modal-body">
+            <div class="upc-toolbar">
+                <input type="text" id="upcomingSearch" class="fi" placeholder="Buscar por nombre, DNI o celular..." autocomplete="off">
+                <span class="upc-summary" id="upcomingSummary"></span>
+            </div>
+            <div class="tw-wrap">
+                <table class="table-advanced" style="font-size: .82rem;">
+                    <thead>
+                        <tr>
+                            <th>CLIENTE</th>
+                            <th>PLAN</th>
+                            <th>VENCE</th>
+                            <th>DÍAS</th>
+                            <th>ÚLTIMO PAGO</th>
+                            <th>ESTADO</th>
+                            <th></th>
+                        </tr>
+                    </thead>
+                    <tbody id="tbUpcomingAll">
+                        <tr><td colspan="7" class="empty">Cargando clientes...</td></tr>
+                    </tbody>
+                </table>
+            </div>
+            <div class="hist-pager" id="upcomingPagination"></div>
+        </div>
+        <div class="modal-foot hist-foot">
+            <button type="button" class="btn btn-gh" onclick="closeMo('moUpcoming')">Cerrar</button>
+            <button type="button" class="btn btn-refresh" onclick="closeMo('moUpcoming'); showPage('morosidad');"><i data-lucide="hand-coins" size="16"></i> Morosos</button>
+        </div>
+    </div>
+</div>
+
+<!-- HISTORIAL DEL CLIENTE (FICHA DE COBRANZA) -->
+<div class="mo" id="moHist">
+    <div class="modal modal-client" style="max-width: 1080px;">
+        <div class="mh client-modal-head">
+            <div style="min-width: 0;">
+                <h2 id="histTitle" style="font-size: 1.2rem; letter-spacing: -0.01em;">Historial del cliente</h2>
+                <div class="cs" id="histSubtitle" style="margin-top: .2rem;">Cargando datos del cliente...</div>
+            </div>
+            <button class="mc" onclick="closeMo('moHist')">&times;</button>
+        </div>
+        <div class="mb client-modal-body" id="histBody">
+            <div class="empty">Cargando historial del cliente...</div>
+        </div>
+        <div class="modal-foot hist-foot">
+            <button type="button" class="btn btn-gh" onclick="closeMo('moHist')">Cerrar</button>
+            <button type="button" class="btn btn-gh" id="btnHistEdit"><i data-lucide="edit-3" size="16"></i> Editar cliente</button>
+            <button type="button" class="btn btn-wa" id="btnHistWa"><i data-lucide="message-circle" size="16"></i> Recordatorio</button>
+            <button type="button" class="btn btn-g" id="btnHistPay"><i data-lucide="credit-card" size="16"></i> Registrar pago</button>
+        </div>
     </div>
 </div>
 

@@ -2,6 +2,32 @@
 
 Esta guía detalla los pasos para configurar tu sistema en Plesk usando **Node.js** y la librería `whatsapp-web.js`.
 
+## 0. Qué subir y qué NO subir al servidor
+
+La raíz del proyecto tiene un `.gitignore` con todo lo que no debe llegar a Plesk.
+
+| Archivo / carpeta | ¿Subir? | Por qué |
+|---|---|---|
+| `backend/node_modules/` | **No** | Plesk los instala con el botón **"Instalación de NPM"** |
+| `backend/.env` | **No** | Contiene `DB_PASS` y `JWT_SECRET`; se crea uno por servidor (paso 2) |
+| `backend/.wwebjs_auth/` | **No** | Sesión de WhatsApp: se vincula con el QR en el servidor (paso 3) |
+| `backend/.wwebjs_cache/` | **No** | Caché temporal de `whatsapp-web.js` |
+| `.freebuff/`, `.preview-server.js` | **No** | Herramientas de vista previa local, no son parte de la aplicación |
+| `*.log`, `tmp/`, `backup/`, `*.bak` | **No** | Logs y temporales |
+| `frontend/`, `backend/src/`, `backend/app.js`, `backend/package*.json`, `database/schema.sql`, `plesk-deploy.md` | **Sí** | Código y esquema de la aplicación |
+
+### Si el repositorio ya tenía esos archivos registrados
+
+El `.gitignore` solo afecta a los archivos nuevos. Si `node_modules`, `.wwebjs_auth`, `.wwebjs_cache` o `.env` **ya estaban** dentro de Git, hay que sacarlos del índice (esto **no** borra los archivos del disco):
+
+```bash
+cd /ruta/al/proyecto
+git rm -r --cached backend/node_modules backend/.wwebjs_auth backend/.wwebjs_cache backend/.env
+git commit -m "Dejar de versionar dependencias, sesion de WhatsApp y variables de entorno"
+```
+
+> **Importante antes de hacer `git pull` en Plesk**: guarda una copia del `.env` que ya existe en el servidor (y de `backend/.wwebjs_auth` si la subiste a mano). Como esos archivos dejan de estar en el repositorio, el `pull` los eliminaría del servidor. Después del `pull`, vuelve a colocar el `.env` y reinicia la app.
+
 ## 1. Preparar la Base de Datos en Plesk
 1.  En Plesk, ve a **Bases de Datos** > **Añadir base de datos**.
 2.  Nombre: `netadmin_db`.
